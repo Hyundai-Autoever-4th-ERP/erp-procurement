@@ -5,6 +5,7 @@ import erp.procurement.common.error.ErrorCode;
 import erp.procurement.common.response.PageResponse;
 import erp.procurement.vendor.dto.VendorDetailResponse;
 import erp.procurement.vendor.dto.VendorSummaryResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class VendorService {
 
     // 정렬을 허용하는 필드 (그 외 필드는 400)
@@ -21,10 +23,6 @@ public class VendorService {
 
     // 생성자 주입
     private final VendorRepository vendorRepository;
-
-    public VendorService(VendorRepository vendorRepository) {
-        this.vendorRepository = vendorRepository;
-    }
 
     // 목록 조회
     public PageResponse<VendorSummaryResponse> getVendors(Boolean active, String keyword, Pageable pageable) {

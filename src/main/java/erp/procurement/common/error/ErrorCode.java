@@ -1,7 +1,12 @@
 package erp.procurement.common.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
+// 생성자
+@RequiredArgsConstructor
+@Getter
 public enum ErrorCode {
 
     // 상수 선언: 상수 하나 = 객체 하나 (HTTP 상태 코드 + 에러 메시지)
@@ -19,14 +24,4 @@ public enum ErrorCode {
     // 필드
     private final HttpStatus status;
     private final String message;
-
-    // 생성자
-    ErrorCode(HttpStatus status, String message) {
-        this.status = status;
-        this.message = message;
-    }
-
-    // getter
-    public HttpStatus getStatus() { return status; }
-    public String getMessage() { return message; }
 }

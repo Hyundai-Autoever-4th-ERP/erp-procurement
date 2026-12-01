@@ -1,7 +1,6 @@
 package erp.procurement.common.error;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,11 +10,9 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 // 모든 컨트롤러에 공통으로 적용되는 예외 처리기
 // 예외 타입과 가장 가까운 핸들러가 선택되고, 어디에도 맞지 않으면 마지막 Exception 핸들러가 받는다
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    // 예상하지 못한 오류의 원인을 서버 로그에 남기기 위한 로거
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // BusinessException이 오면 이 메서드가 처리한다
     @ExceptionHandler(BusinessException.class)

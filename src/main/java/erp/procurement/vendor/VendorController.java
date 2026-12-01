@@ -3,6 +3,7 @@ package erp.procurement.vendor;
 import erp.procurement.common.response.PageResponse;
 import erp.procurement.vendor.dto.VendorDetailResponse;
 import erp.procurement.vendor.dto.VendorSummaryResponse;
+import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -11,14 +12,11 @@ import org.springframework.web.bind.annotation.*;
 // @Controller + @ResponseBody
 @RestController
 @RequestMapping("/api/v1/vendors")
+@RequiredArgsConstructor
 public class VendorController {
 
     // 생성자 주입
     private final VendorService vendorService;
-
-    public VendorController(VendorService vendorService) {
-        this.vendorService = vendorService;
-    }
 
     // 목록 조회
     @GetMapping

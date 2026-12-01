@@ -1,6 +1,9 @@
 package erp.procurement.common.error;
 
+import lombok.Getter;
+
 // ErrorCode를 담아서 던지는 예외
+@Getter
 public class BusinessException extends RuntimeException {
 
     private final ErrorCode errorCode;
@@ -12,7 +15,4 @@ public class BusinessException extends RuntimeException {
         super(errorCode.getMessage());
         this.errorCode = errorCode;
     }
-
-    // getter
-    public ErrorCode getErrorCode() { return errorCode; }
 }
