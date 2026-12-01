@@ -19,7 +19,8 @@ public enum ErrorCode {
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
 
     // 공급사
-    VENDOR_NOT_FOUND(HttpStatus.NOT_FOUND, "공급사를 찾을 수 없습니다.");
+    VENDOR_NOT_FOUND(HttpStatus.NOT_FOUND, "공급사를 찾을 수 없습니다."),
+    VENDOR_CODE_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 공급사 코드입니다.");
 
     // 필드
     private final HttpStatus status;

@@ -13,6 +13,9 @@ public interface VendorRepository extends JpaRepository<Vendor, Long> {
     // 공급사 코드로 공급사 하나 조회 (없으면 빈 Optional)
     Optional<Vendor> findByCode(String code);
 
+    // 공급사 코드가 이미 있는지 확인 (등록 시 중복 검사)
+    boolean existsByCode(String code);
+
     // 공급사 목록에서 키워드 + 활성 여부로 검색하기
     @Query("""
             select v from Vendor v

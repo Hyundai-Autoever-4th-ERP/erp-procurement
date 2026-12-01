@@ -1,13 +1,18 @@
 package erp.procurement.vendor;
 
 import erp.procurement.common.response.PageResponse;
+import erp.procurement.vendor.dto.VendorCreateRequest;
 import erp.procurement.vendor.dto.VendorDetailResponse;
 import erp.procurement.vendor.dto.VendorSummaryResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.net.URI;
 
 // @Controller + @ResponseBody
 @RestController
@@ -31,5 +36,13 @@ public class VendorController {
     @GetMapping("/{code}")
     public VendorDetailResponse getVendor(@PathVariable String code) {
         return vendorService.getVendor(code);
+    }
+
+    // 등록 → 201 Created + Location 헤더(새 공급사 주소) + 상세 응답
+    @PostMapping
+    public ResponseEntity<VendorDetailResponse> createVendor(@Valid @RequestBody VendorCreateRequest request) {
+        VendorDetailResponse response = vendorService.createVendor(request);
+        return ResponseEntity.created(URI.create("/api/v1/vendors/" + response.code()))
+                .body(response);
     }
 }

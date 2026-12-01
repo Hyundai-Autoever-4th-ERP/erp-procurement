@@ -3,9 +3,11 @@ package erp.procurement.vendor;
 import erp.procurement.common.error.BusinessException;
 import erp.procurement.common.error.ErrorCode;
 import erp.procurement.common.response.PageResponse;
+import erp.procurement.vendor.dto.VendorCreateRequest;
 import erp.procurement.vendor.dto.VendorDetailResponse;
 import erp.procurement.vendor.dto.VendorSummaryResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,27 @@ public class VendorService {
         Vendor vendor = vendorRepository.findByCode(code)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VENDOR_NOT_FOUND));
         return VendorDetailResponse.from(vendor);
+    }
+
+    // 등록 (클래스의 readOnly를 덮어써서 쓰기 허용)
+    @Transactional
+    public VendorDetailResponse createVendor(VendorCreateRequest request) {
+
+        // 이미 있는 코드면 409
+        if (vendorRepository.existsByCode(request.code())) {
+            throw new BusinessException(ErrorCode.VENDOR_CODE_DUPLICATED);
+        }
+
+        Vendor vendor = Vendor.create(
+                request.code(), request.name(), request.contactPerson(), request.phone(), request.address());
+
+        try {
+            // 바로 INSERT를 실행해서 UNIQUE 위반을 이 자리에서 잡는다
+            return VendorDetailResponse.from(vendorRepository.saveAndFlush(vendor));
+        } catch (DataIntegrityViolationException e) {
+            // 동시에 같은 코드로 등록되어 위 검사를 둘 다 통과한 경우 → DB UNIQUE 제약이 막음 → 409
+            throw new BusinessException(ErrorCode.VENDOR_CODE_DUPLICATED);
+        }
     }
 
     // 허용하지 않은 정렬 필드가 하나라도 있으면 400 (INVALID_REQUEST)
