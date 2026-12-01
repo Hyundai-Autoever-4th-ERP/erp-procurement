@@ -3,10 +3,14 @@ package erp.procurement.vendor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.hamcrest.Matchers.containsString;
@@ -16,10 +20,14 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@Transactional
 class VendorApiIntegrationTest {
 
     @Autowired
@@ -92,6 +100,121 @@ class VendorApiIntegrationTest {
     void getVendors_validSort() throws Exception {
         mockMvc.perform(get("/api/v1/vendors").param("sort", "name,asc"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("공급사를 등록하면 201과 Location 헤더를 반환하고, 이후 상세 조회된다")
+    void createVendor_success() throws Exception {
+        String body = """
+                {"code":"VD-900","name":"테스트부품","contactPerson":"홍길동","phone":"02-000-0000","address":"서울"}
+                """;
+
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/v1/vendors/VD-900"))
+                .andExpect(jsonPath("$.code").value("VD-900"))
+                .andExpect(jsonPath("$.name").value("테스트부품"))
+                .andExpect(jsonPath("$.active").value(true));
+
+        mockMvc.perform(get("/api/v1/vendors/VD-900"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contactPerson").value("홍길동"));
+    }
+
+    @Test
+    @DisplayName("이미 있는 공급사 코드로 등록하면 409와 VENDOR_CODE_DUPLICATED를 반환한다")
+    void createVendor_duplicateCode() throws Exception {
+        String body = """
+                {"code":"VD-001","name":"중복공급사"}
+                """;
+
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VENDOR_CODE_DUPLICATED"));
+    }
+
+    @Test
+    @DisplayName("공급사명 없이 등록하면 400과 INVALID_REQUEST를 반환한다")
+    void createVendor_missingName() throws Exception {
+        String body = """
+                {"code":"VD-901"}
+                """;
+
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"VD-12", "ABC-001", "VD-1000", "vd-001"})
+    @DisplayName("공급사 코드가 VD-숫자 3자리 형식이 아니면 400을 반환한다")
+    void createVendor_invalidCodeFormat(String code) throws Exception {
+        String body = """
+                {"code":"%s","name":"형식테스트"}
+                """.formatted(code);
+
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    @DisplayName("JSON 형식이 깨진 본문이면 400과 INVALID_REQUEST를 반환한다")
+    void createVendor_malformedJson() throws Exception {
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content("{\"code\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    @DisplayName("보낸 필드만 수정되고 나머지는 그대로 유지된다")
+    void updateVendor_partial() throws Exception {
+        String body = """
+                {"contactPerson":"박지은"}
+                """;
+
+        mockMvc.perform(patch("/api/v1/vendors/VD-001").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contactPerson").value("박지은"))
+                .andExpect(jsonPath("$.name").value("모비스코리아"))
+                .andExpect(jsonPath("$.phone").value("02-1234-5678"))
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    @DisplayName("비활성화하면 활성 공급사 목록에서 제외된다")
+    void updateVendor_deactivate() throws Exception {
+        mockMvc.perform(patch("/api/v1/vendors/VD-001").contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false));
+
+        mockMvc.perform(get("/api/v1/vendors").param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].code", not(hasItem("VD-001"))));
+    }
+
+    @Test
+    @DisplayName("비활성 공급사를 다시 활성화할 수 있다")
+    void updateVendor_activate() throws Exception {
+        mockMvc.perform(patch("/api/v1/vendors/VD-006").contentType(MediaType.APPLICATION_JSON).content("{\"active\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    @DisplayName("공급사명을 공백으로 수정하면 400과 INVALID_REQUEST를 반환한다")
+    void updateVendor_blankName() throws Exception {
+        mockMvc.perform(patch("/api/v1/vendors/VD-001").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    @DisplayName("없는 공급사를 수정하면 404와 VENDOR_NOT_FOUND를 반환한다")
+    void updateVendor_notFound() throws Exception {
+        mockMvc.perform(patch("/api/v1/vendors/VD-999").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"아무거나\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("VENDOR_NOT_FOUND"));
     }
 
     @Test
