@@ -1,30 +1,58 @@
 package erp.procurement.common.error;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 // 모든 컨트롤러에 공통으로 적용되는 예외 처리기
+// 예외 타입과 가장 가까운 핸들러가 선택되고, 어디에도 맞지 않으면 마지막 Exception 핸들러가 받는다
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    // 예상하지 못한 오류의 원인을 서버 로그에 남기기 위한 로거
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // BusinessException이 오면 이 메서드가 처리한다
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-
-        // 예외에 실려온 ErrorCode 꺼내기
-        ErrorCode errorCode = e.getErrorCode();
-
-        // HTTP 상태 + (헤더는 Jackson 컨버터가 (궁금하면 더 찾아보기)) + 본문(에러 코드 + 메시지)를 건네줌
-        return ResponseEntity.status(errorCode.getStatus())
-                .body(ErrorResponse.of(errorCode));
+        // 예외에 실려 온 ErrorCode로 응답
+        return toResponse(e.getErrorCode());
     }
 
     // ?active=abc 처럼 파라미터를 지정한 타입(Boolean)으로 변환할 수 없을 때 → 400
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
-        return ResponseEntity.badRequest()
-                .body(ErrorResponse.of(ErrorCode.INVALID_REQUEST));
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 없는 경로 (예: /api/v1/vendorz) → 404
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
+        return toResponse(ErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    // 지원하지 않는 HTTP 메서드 (예: DELETE /api/v1/vendors/VD-001) → 405
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        return toResponse(ErrorCode.METHOD_NOT_ALLOWED);
+    }
+
+    // 위 핸들러들이 처리하지 못한 모든 예외 → 500
+    // 내부 정보(스택 트레이스, SQL)는 응답에 넣지 않고 서버 로그에만 남긴다
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
+        log.error("예상하지 못한 오류", e);
+        return toResponse(ErrorCode.INTERNAL_ERROR);
+    }
+
+    // HTTP 상태 + (헤더는 Jackson 컨버터가 (궁금하면 더 찾아보기)) + 본문(에러 코드 + 메시지)를 건네줌
+    private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode) {
+        return ResponseEntity.status(errorCode.getStatus())
+                .body(ErrorResponse.of(errorCode));
     }
 }
