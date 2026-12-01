@@ -4,6 +4,7 @@ import erp.procurement.common.response.PageResponse;
 import erp.procurement.vendor.dto.VendorCreateRequest;
 import erp.procurement.vendor.dto.VendorDetailResponse;
 import erp.procurement.vendor.dto.VendorSummaryResponse;
+import erp.procurement.vendor.dto.VendorUpdateRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
@@ -44,5 +45,12 @@ public class VendorController {
         VendorDetailResponse response = vendorService.createVendor(request);
         return ResponseEntity.created(URI.create("/api/v1/vendors/" + response.code()))
                 .body(response);
+    }
+
+    // 수정·활성화·비활성화 → 200 + 수정된 상세 응답
+    @PatchMapping("/{code}")
+    public VendorDetailResponse updateVendor(@PathVariable String code,
+                                             @Valid @RequestBody VendorUpdateRequest request) {
+        return vendorService.updateVendor(code, request);
     }
 }

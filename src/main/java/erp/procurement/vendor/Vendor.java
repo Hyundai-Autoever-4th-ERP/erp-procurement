@@ -52,4 +52,30 @@ public class Vendor {
     public static Vendor create(String code, String name, String contactPerson, String phone, String address) {
         return new Vendor(code, name, contactPerson, phone, address);
     }
+
+    // 정보 수정: null로 들어온 값은 바꾸지 않는다 (code는 변경 불가라 받지 않음)
+    public void update(String name, String contactPerson, String phone, String address) {
+        if (name != null) {
+            this.name = name;
+        }
+        if (contactPerson != null) {
+            this.contactPerson = contactPerson;
+        }
+        if (phone != null) {
+            this.phone = phone;
+        }
+        if (address != null) {
+            this.address = address;
+        }
+    }
+
+    // 거래 재개
+    public void activate() {
+        this.active = true;
+    }
+
+    // 거래 중단 (삭제 대신 비활성화해서 과거 PO 이력 보존)
+    public void deactivate() {
+        this.active = false;
+    }
 }

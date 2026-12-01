@@ -6,6 +6,7 @@ import erp.procurement.common.response.PageResponse;
 import erp.procurement.vendor.dto.VendorCreateRequest;
 import erp.procurement.vendor.dto.VendorDetailResponse;
 import erp.procurement.vendor.dto.VendorSummaryResponse;
+import erp.procurement.vendor.dto.VendorUpdateRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
@@ -62,6 +63,26 @@ public class VendorService {
             // 동시에 같은 코드로 등록되어 위 검사를 둘 다 통과한 경우 → DB UNIQUE 제약이 막음 → 409
             throw new BusinessException(ErrorCode.VENDOR_CODE_DUPLICATED);
         }
+    }
+
+    // 수정·활성화·비활성화 (save를 다시 부르지 않아도 트랜잭션이 끝날 때 바뀐 값만 UPDATE: 더티 체킹)
+    @Transactional
+    public VendorDetailResponse updateVendor(String code, VendorUpdateRequest request) {
+        Vendor vendor = vendorRepository.findByCode(code)
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENDOR_NOT_FOUND));
+
+        vendor.update(request.name(), request.contactPerson(), request.phone(), request.address());
+
+        // active를 보낸 경우에만 상태 변경
+        if (request.active() != null) {
+            if (request.active()) {
+                vendor.activate();
+            } else {
+                vendor.deactivate();
+            }
+        }
+
+        return VendorDetailResponse.from(vendor);
     }
 
     // 허용하지 않은 정렬 필드가 하나라도 있으면 400 (INVALID_REQUEST)
