@@ -2,7 +2,9 @@ package erp.procurement.common.error;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -24,6 +26,18 @@ public class GlobalExceptionHandler {
     // ?active=abc 처럼 파라미터를 지정한 타입(Boolean)으로 변환할 수 없을 때 → 400
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 요청 본문 검증 실패 (예: @NotBlank, @Pattern 위반) → 400
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 요청 본문을 읽을 수 없음 (예: JSON 문법 오류, 본문 없음, 필드 타입 불일치) → 400
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
     }
 
