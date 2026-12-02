@@ -1,9 +1,15 @@
 package erp.procurement.vendor;
 
 import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "vendors")
+// 값을 읽는 메서드들(값을 쓰기는 막고, 읽기만 public으로 열기)
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Vendor {
 
     // 공급사 ID
@@ -32,8 +38,9 @@ public class Vendor {
     @Column(nullable = false)
     private boolean active;
 
-    protected Vendor() {
-    }
+    // 버전 (낙관적 락): UPDATE 때마다 1씩 올라가고, 내가 읽은 뒤 다른 요청이 먼저 수정했으면 내 UPDATE는 실패한다
+    @Version
+    private Long version;
 
     // 생성 메서드(의미있는 이름, 여러 만드는 방법 등)을 열어두고 생성자는 private로 막기
     private Vendor(String code, String name, String contactPerson, String phone, String address) {
@@ -50,12 +57,29 @@ public class Vendor {
         return new Vendor(code, name, contactPerson, phone, address);
     }
 
-    // 값을 읽는 메서드들(값을 쓰기는 막고, 읽기만 public으로 열기)
-    public Long getId() { return id; }
-    public String getCode() { return code; }
-    public String getName() { return name; }
-    public String getContactPerson() { return contactPerson; }
-    public String getPhone() { return phone; }
-    public String getAddress() { return address; }
-    public boolean isActive() { return active; }
+    // 정보 수정: null로 들어온 값은 바꾸지 않는다 (code는 변경 불가라 받지 않음)
+    public void update(String name, String contactPerson, String phone, String address) {
+        if (name != null) {
+            this.name = name;
+        }
+        if (contactPerson != null) {
+            this.contactPerson = contactPerson;
+        }
+        if (phone != null) {
+            this.phone = phone;
+        }
+        if (address != null) {
+            this.address = address;
+        }
+    }
+
+    // 거래 재개
+    public void activate() {
+        this.active = true;
+    }
+
+    // 거래 중단 (삭제 대신 비활성화해서 과거 PO 이력 보존)
+    public void deactivate() {
+        this.active = false;
+    }
 }

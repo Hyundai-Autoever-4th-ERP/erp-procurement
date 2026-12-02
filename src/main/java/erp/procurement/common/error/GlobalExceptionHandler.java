@@ -1,9 +1,11 @@
 package erp.procurement.common.error;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -11,11 +13,9 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 // 모든 컨트롤러에 공통으로 적용되는 예외 처리기
 // 예외 타입과 가장 가까운 핸들러가 선택되고, 어디에도 맞지 않으면 마지막 Exception 핸들러가 받는다
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    // 예상하지 못한 오류의 원인을 서버 로그에 남기기 위한 로거
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // BusinessException이 오면 이 메서드가 처리한다
     @ExceptionHandler(BusinessException.class)
@@ -28,6 +28,26 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 요청 본문 검증 실패 (예: @NotBlank, @Pattern 위반) → 400
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 요청 본문을 읽을 수 없음 (예: JSON 문법 오류, 본문 없음, 필드 타입 불일치) → 400
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 동시 수정 충돌: 내가 읽은 뒤 다른 요청이 먼저 수정·커밋해서 @Version이 맞지 않음 → 409
+    // 커밋 시점에 터지므로 서비스가 아니라 여기서 잡는다
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLock(OptimisticLockingFailureException e) {
+        log.warn("동시 수정 충돌: {}", e.getMessage());
+        return toResponse(ErrorCode.CONCURRENT_MODIFICATION);
     }
 
     // 없는 경로 (예: /api/v1/vendorz) → 404
