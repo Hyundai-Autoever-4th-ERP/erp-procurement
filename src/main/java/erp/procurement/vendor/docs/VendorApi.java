@@ -135,7 +135,7 @@ public interface VendorApi {
             - 공급사 코드는 바꿀 수 없습니다.
             - `active: false`는 삭제가 아니라 거래 중단입니다. 과거 발주 이력은 그대로 남고, `active=true` 목록에서 빠집니다.
             - `active: true`로 보내면 거래가 재개됩니다.
-            - 다른 사용자가 같은 공급사를 먼저 수정했으면 409를 반환합니다. 다시 조회한 뒤 수정하면 됩니다.
+            - 두 수정 요청이 같은 버전을 읽고 저장하면, 나중에 저장한 요청이 409를 받습니다. 다시 요청하면 됩니다.
             """)
     @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 상세 정보 반환)",
             content = @Content(mediaType = "application/json",
