@@ -1,10 +1,10 @@
 package erp.procurement.vendor;
 
 import erp.procurement.common.response.PageResponse;
-import erp.procurement.vendor.dto.VendorCreateRequest;
-import erp.procurement.vendor.dto.VendorDetailResponse;
-import erp.procurement.vendor.dto.VendorSummaryResponse;
-import erp.procurement.vendor.dto.VendorUpdateRequest;
+import erp.procurement.vendor.dto.request.VendorCreateRequest;
+import erp.procurement.vendor.dto.response.VendorDetailResponse;
+import erp.procurement.vendor.dto.response.VendorSummaryResponse;
+import erp.procurement.vendor.dto.request.VendorUpdateRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;

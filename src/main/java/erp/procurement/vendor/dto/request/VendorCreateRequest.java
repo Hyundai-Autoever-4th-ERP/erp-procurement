@@ -1,4 +1,4 @@
-package erp.procurement.vendor.dto;
+package erp.procurement.vendor.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;

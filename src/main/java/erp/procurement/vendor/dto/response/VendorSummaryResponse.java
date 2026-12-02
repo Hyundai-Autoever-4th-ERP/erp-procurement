@@ -1,4 +1,4 @@
-package erp.procurement.vendor.dto;
+package erp.procurement.vendor.dto.response;
 
 import erp.procurement.vendor.Vendor;
 
