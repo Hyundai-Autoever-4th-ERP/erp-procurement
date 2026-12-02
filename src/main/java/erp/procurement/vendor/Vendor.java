@@ -38,6 +38,10 @@ public class Vendor {
     @Column(nullable = false)
     private boolean active;
 
+    // 버전 (낙관적 락): UPDATE 때마다 1씩 올라가고, 내가 읽은 뒤 다른 요청이 먼저 수정했으면 내 UPDATE는 실패한다
+    @Version
+    private Long version;
+
     // 생성 메서드(의미있는 이름, 여러 만드는 방법 등)을 열어두고 생성자는 private로 막기
     private Vendor(String code, String name, String contactPerson, String phone, String address) {
         this.code = code;

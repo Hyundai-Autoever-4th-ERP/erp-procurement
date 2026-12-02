@@ -1,6 +1,7 @@
 package erp.procurement.common.error;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -39,6 +40,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 동시 수정 충돌: 내가 읽은 뒤 다른 요청이 먼저 수정·커밋해서 @Version이 맞지 않음 → 409
+    // 커밋 시점에 터지므로 서비스가 아니라 여기서 잡는다
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLock(OptimisticLockingFailureException e) {
+        log.warn("동시 수정 충돌: {}", e.getMessage());
+        return toResponse(ErrorCode.CONCURRENT_MODIFICATION);
     }
 
     // 없는 경로 (예: /api/v1/vendorz) → 404
