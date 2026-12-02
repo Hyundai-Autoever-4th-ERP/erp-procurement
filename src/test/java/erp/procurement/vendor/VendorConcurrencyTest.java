@@ -1,6 +1,6 @@
 package erp.procurement.vendor;
 
-import erp.procurement.vendor.dto.VendorUpdateRequest;
+import erp.procurement.vendor.dto.request.VendorUpdateRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
