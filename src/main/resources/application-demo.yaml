@@ -1,0 +1,5 @@
+# demo 프로필: 마스터 데이터에 더해 확인·시연용 데모 데이터를 넣는다 (로컬 전용)
+spring:
+  sql:
+    init:
+      data-locations: classpath:master.sql,classpath:demo.sql
