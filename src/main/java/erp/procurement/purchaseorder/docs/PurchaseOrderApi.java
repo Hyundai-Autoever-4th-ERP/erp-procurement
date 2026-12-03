@@ -42,7 +42,7 @@ public interface PurchaseOrderApi {
             - 정렬 값이 같으면 발주번호 내림차순으로 순서를 고정합니다. 도착 예정일이 없는 발주는 항상 맨 뒤입니다.
             - `statusCounts`(상태 탭 건수)는 `status`를 **뺀** 나머지 조건을 적용한 건수입니다. 어느 탭을 보고 있어도 탭 숫자는 같습니다.
             """)
-    @ApiResponse(responseCode = "200", description = "조회 성공",
+    @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = LIST_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
@@ -87,7 +87,7 @@ public interface PurchaseOrderApi {
             - `delayed`: 확정 상태이면서 도착 예정일이 오늘(한국 시간) 이전인 발주 수. `confirmed`에 포함된 숫자입니다.
             - 지연 기준은 목록 조회의 `delayed=true`와 같습니다.
             """)
-    @ApiResponse(responseCode = "200", description = "조회 성공",
+    @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = KPI_RESPONSE)))
     @GetMapping("/summary")

@@ -44,7 +44,7 @@ public interface VendorApi {
             - `page`는 **0부터** 시작합니다.
             - 정렬(`sort`)은 `code`, `name`만 가능합니다. 예: `sort=name,desc`
             """)
-    @ApiResponse(responseCode = "200", description = "조회 성공",
+    @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = LIST_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
@@ -71,7 +71,7 @@ public interface VendorApi {
             **동작 규칙**
             - 거래 중단(비활성) 공급사도 조회됩니다.
             """)
-    @ApiResponse(responseCode = "200", description = "조회 성공",
+    @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = DETAIL_RESPONSE)))
     @ApiResponse(responseCode = "404", description = "해당 코드의 공급사가 없음",
@@ -94,7 +94,7 @@ public interface VendorApi {
             - 새 공급사는 항상 거래 가능(활성) 상태로 등록됩니다.
             - 성공하면 `Location` 헤더에 새 공급사의 주소가 담깁니다.
             """)
-    @ApiResponse(responseCode = "201", description = "등록 성공",
+    @ApiResponse(responseCode = "201", description = "등록 성공", useReturnTypeSchema = true,
             headers = @Header(name = "Location", description = "새 공급사 주소 (예: /api/v1/vendors/VD-007)",
                     schema = @Schema(type = "string")),
             content = @Content(mediaType = "application/json",
@@ -135,7 +135,7 @@ public interface VendorApi {
             - `active: true`로 보내면 거래가 재개됩니다.
             - 두 수정 요청이 같은 버전을 읽고 저장하면, 나중에 저장한 요청이 409를 받습니다. 다시 요청하면 됩니다.
             """)
-    @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 상세 정보 반환)",
+    @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 상세 정보 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = UPDATE_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
