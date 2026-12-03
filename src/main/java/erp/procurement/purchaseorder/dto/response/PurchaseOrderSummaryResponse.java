@@ -1,6 +1,7 @@
 package erp.procurement.purchaseorder.dto.response;
 
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -8,17 +9,29 @@ import java.time.LocalDateTime;
 
 // 구매 발주 목록의 한 줄 (리포지토리 쿼리가 이 생성자로 바로 만든다)
 public record PurchaseOrderSummaryResponse(
+        @Schema(description = "발주번호", example = "PO-2026-0003")
         String poNumber,
+        @Schema(description = "공급사 코드", example = "VD-002")
         String vendorCode,
+        @Schema(description = "공급사명", example = "만도오토")
         String vendorName,
+        @Schema(description = "품목 수", example = "3")
         int lineCount,
+        @Schema(description = "총액 (품목별 단가 × 수량의 합, 부가세 별도)", example = "5070000.00")
         BigDecimal totalAmount,
+        @Schema(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVED: 입고 완료, CANCELLED: 취소)", example = "CONFIRMED")
         PurchaseOrderStatus status,
+        @Schema(description = "도착 예정일", example = "2026-11-30")
         LocalDate expectedArrival,
+        @Schema(description = "입고 시각 (입고 전이면 null)", example = "2026-11-19T11:00:00", nullable = true)
         LocalDateTime receivedAt,
+        @Schema(description = "취소 시각 (취소되지 않았으면 null)", example = "2026-11-24T16:00:00", nullable = true)
         LocalDateTime cancelledAt,
+        @Schema(description = "작성자 사번", example = "HQ002")
         String createdBy,
+        @Schema(description = "작성자 이름 (작성 시점 이름)", example = "박철수")
         String createdByName,
+        @Schema(description = "작성 시각", example = "2026-11-19T09:30:00")
         LocalDateTime createdAt
 ) {
 }

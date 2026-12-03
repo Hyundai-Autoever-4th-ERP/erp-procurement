@@ -1,8 +1,16 @@
 package erp.procurement.purchaseorder.docs;
 
+import erp.procurement.common.error.ErrorResponse;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -14,20 +22,137 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.time.LocalDate;
 
-// 구매 발주 API의 URL 매핑 (Swagger 설명은 문서 커밋에서 추가, 컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
+// 구매 발주 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
+@Tag(name = "구매 발주", description = "구매 발주(PO) 목록·KPI 조회 API")
 @RequestMapping("/api/v1/purchase-orders")
 public interface PurchaseOrderApi {
 
+    @Operation(summary = "구매 발주 목록 조회", description = """
+            구매 발주 목록을 페이지 단위로 조회합니다. (화면 PO-01 표와 상태 탭)
+
+            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - 모든 검색 조건은 선택입니다. 여러 개를 보내면 모두 만족하는 발주만 조회합니다.
+            - `from`, `to`는 작성일 기준이며 **둘 다 보내거나 둘 다 생략**합니다. 두 날짜를 포함하고, 최대 365일입니다.
+            - `delayed=true`는 확정(`CONFIRMED`) 상태이면서 도착 예정일이 오늘(한국 시간) 이전인 발주만 조회합니다. 생략하거나 `false`면 지연 여부로 거르지 않습니다.
+            - `keyword`는 발주번호나 공급사명의 일부로 검색합니다. 대소문자를 구분하지 않고 앞뒤 공백은 무시합니다.
+            - 기본값은 한 페이지 20개, 발주번호 내림차순(최신순)입니다. `page`는 **0부터** 시작합니다.
+            - 정렬(`sort`)은 `poNumber`, `vendorName`, `totalAmount`, `expectedArrival`만 가능합니다. 예: `sort=totalAmount,desc`
+            - 정렬 값이 같으면 발주번호 내림차순으로 순서를 고정합니다. 도착 예정일이 없는 발주는 항상 맨 뒤입니다.
+            - `statusCounts`(상태 탭 건수)는 `status`를 **뺀** 나머지 조건을 적용한 건수입니다. 어느 탭을 보고 있어도 탭 숫자는 같습니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "조회 성공",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = PurchaseOrderListResponse.class),
+                    examples = @ExampleObject(value = LIST_RESPONSE)))
+    @ApiResponse(responseCode = "400", description = """
+            요청 값 오류
+            - 없는 상태 값 (예: `status=CANCELED`, `status=draft`)
+            - 날짜 형식 오류 (`yyyy-MM-dd`가 아님)
+            - `from`, `to` 중 하나만 보냄
+            - `from`이 `to`보다 늦음
+            - 기간이 365일을 넘음
+            - `delayed`가 true/false가 아님
+            - 허용하지 않는 정렬 필드 (예: `sort=note,asc`)
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ErrorResponse.class),
+                    examples = @ExampleObject(value = INVALID_REQUEST)))
     @GetMapping
     PurchaseOrderListResponse getPurchaseOrders(
+            @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
             @RequestParam(name = "status", required = false) PurchaseOrderStatus status,
+            @Parameter(description = "공급사 코드 (정확히 일치)", example = "VD-001")
             @RequestParam(name = "vendorCode", required = false) String vendorCode,
+            @Parameter(description = "작성일 시작 (yyyy-MM-dd, to와 함께 사용)", example = "2026-11-01")
             @RequestParam(name = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @Parameter(description = "작성일 끝 (yyyy-MM-dd, 이 날짜 포함, from과 함께 사용)", example = "2026-12-03")
             @RequestParam(name = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(description = "true: 지연 발주만 (확정 + 도착 예정일 경과), 생략·false: 거르지 않음")
             @RequestParam(name = "delayed", required = false) Boolean delayed,
+            @Parameter(description = "검색어 (발주번호나 공급사명의 일부)", example = "만도")
             @RequestParam(name = "keyword", required = false) String keyword,
             @ParameterObject @PageableDefault(size = 20, sort = "poNumber", direction = Sort.Direction.DESC) Pageable pageable);
 
+    @Operation(summary = "구매 발주 KPI 요약", description = """
+            구매 발주 현황 숫자 4개를 조회합니다. (화면 PO-01 상단 KPI 카드)
+
+            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - 목록 조회의 검색 조건과 상관없는 **전체 현황**입니다. 파라미터를 받지 않습니다.
+            - `activeTotal`: 취소(`CANCELLED`)를 뺀 전체 발주 수
+            - `draft`: 승인 대기 (작성 중, `DRAFT`)
+            - `confirmed`: 도착 예정 (확정, 입고 대기, `CONFIRMED`)
+            - `delayed`: 확정 상태이면서 도착 예정일이 오늘(한국 시간) 이전인 발주 수. `confirmed`에 포함된 숫자입니다.
+            - 지연 기준은 목록 조회의 `delayed=true`와 같습니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "조회 성공",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = PurchaseOrderKpiResponse.class),
+                    examples = @ExampleObject(value = KPI_RESPONSE)))
     @GetMapping("/summary")
     PurchaseOrderKpiResponse getKpi();
+
+    // 정상 응답 예시
+    String LIST_RESPONSE = """
+            {
+              "content": [
+                {
+                  "poNumber": "PO-2026-0004",
+                  "vendorCode": "VD-004",
+                  "vendorName": "동방전장",
+                  "lineCount": 2,
+                  "totalAmount": 4210000.00,
+                  "status": "CONFIRMED",
+                  "expectedArrival": "2026-12-05",
+                  "receivedAt": null,
+                  "cancelledAt": null,
+                  "createdBy": "HQ002",
+                  "createdByName": "박철수",
+                  "createdAt": "2026-11-28T09:30:00"
+                },
+                {
+                  "poNumber": "PO-2026-0003",
+                  "vendorCode": "VD-002",
+                  "vendorName": "만도오토",
+                  "lineCount": 3,
+                  "totalAmount": 5070000.00,
+                  "status": "CONFIRMED",
+                  "expectedArrival": "2026-11-30",
+                  "receivedAt": null,
+                  "cancelledAt": null,
+                  "createdBy": "HQ002",
+                  "createdByName": "박철수",
+                  "createdAt": "2026-11-19T09:30:00"
+                }
+              ],
+              "page": 0,
+              "size": 20,
+              "totalElements": 2,
+              "totalPages": 1,
+              "statusCounts": {
+                "all": 6,
+                "draft": 1,
+                "confirmed": 2,
+                "received": 2,
+                "cancelled": 1
+              }
+            }""";
+
+    String KPI_RESPONSE = """
+            {
+              "activeTotal": 5,
+              "draft": 1,
+              "confirmed": 2,
+              "delayed": 1
+            }""";
+
+    // 오류 응답 예시
+    String INVALID_REQUEST = """
+            {
+              "code": "INVALID_REQUEST",
+              "message": "요청 값이 올바르지 않습니다."
+            }""";
 }
