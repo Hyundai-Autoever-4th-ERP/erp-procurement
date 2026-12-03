@@ -202,7 +202,7 @@ class PurchaseOrderApiIntegrationTest {
     void list_invalidRequest(String query) throws Exception {
         mockMvc.perform(get(URL + "?" + query))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
