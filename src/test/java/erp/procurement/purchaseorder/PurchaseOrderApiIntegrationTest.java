@@ -118,6 +118,17 @@ class PurchaseOrderApiIntegrationTest {
                 .andExpect(jsonPath("$.totalElements").value(5));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"_", "%"})
+    @DisplayName("검색어의 _와 %는 글자 그대로 찾는다")
+    void list_keywordWildcardIsLiteral(String keyword) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(get(URL).param("keyword", keyword))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
     @Test
     @DisplayName("총액 내림차순으로 정렬한다")
     void list_sortByTotalAmountDesc() throws Exception {

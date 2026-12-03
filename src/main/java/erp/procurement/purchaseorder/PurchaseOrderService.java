@@ -121,6 +121,11 @@ public class PurchaseOrderService {
         if (keyword == null || keyword.isBlank()) {
             return null;
         }
-        return "%" + keyword.trim().toLowerCase() + "%";
+        // LIKE 특수문자를 글자 그대로 찾도록 \를 붙인다 (\ 자체를 먼저 바꿔야 뒤에서 붙인 \와 섞이지 않는다)
+        String escaped = keyword.trim().toLowerCase()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 }

@@ -17,6 +17,7 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
 
     // 상태를 뺀 공통 검색 조건 (목록과 상태별 건수가 같이 쓴다)
     // 날짜·시각 파라미터는 PostgreSQL이 "? is null"만 보고 타입을 알 수 없어서 cast로 타입을 적어 준다
+    // 검색어 패턴의 \는 이스케이프 문자 (사용자가 입력한 %, _를 글자 그대로 찾는다)
     String COMMON_FILTER = """
             where (:vendorCode is null or v.code = :vendorCode)
               and (cast(:from as LocalDateTime) is null or po.createdAt >= :from)
@@ -25,8 +26,8 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
                    or (po.status = erp.procurement.purchaseorder.PurchaseOrderStatus.CONFIRMED
                        and po.expectedArrival < :delayedBefore))
               and (:pattern is null
-                   or lower(po.poNumber) like :pattern
-                   or lower(v.name) like :pattern)
+                   or lower(po.poNumber) like :pattern escape '\\'
+                   or lower(v.name) like :pattern escape '\\')
             """;
 
     // 상태 조건 (목록에만 붙는다)
