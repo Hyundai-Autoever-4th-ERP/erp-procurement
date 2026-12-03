@@ -31,7 +31,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 목록 조회", description = """
             공급사 목록을 페이지 단위로 조회합니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
             - `active`를 생략하면 활성·비활성 공급사를 모두 조회합니다.
@@ -63,7 +63,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 상세 조회", description = """
             공급사 코드로 한 공급사의 상세 정보를 조회합니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
             - 거래 중단(비활성) 공급사도 조회됩니다.
@@ -84,7 +84,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 등록", description = """
             새 공급사를 등록합니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER
+            **허용 역할**: ADMIN, HQ_MANAGER
 
             **동작 규칙**
             - 공급사 코드는 대문자 `VD-` + 숫자 3자리입니다. (예: `VD-007`)
@@ -123,7 +123,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 수정·거래 중단·거래 재개", description = """
             공급사 정보를 수정하거나 거래 가능 여부를 바꿉니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER
+            **허용 역할**: ADMIN, HQ_MANAGER
 
             **동작 규칙**
             - **보낸 필드만 바뀝니다.** 생략하거나 `null`이면 기존 값이 유지됩니다.
