@@ -36,6 +36,9 @@ public class PurchaseOrderService {
             "totalAmount", "totalAmount",
             "expectedArrival", "expectedArrival");
 
+    // 정렬 필드 중 값이 비어 있을 수 있는 필드
+    private static final String NULLABLE_SORT_PROPERTY = "expectedArrival";
+
     // 정렬 값이 같을 때 순서를 고정하는 기준
     private static final String TIE_BREAKER = "poNumber";
 
@@ -102,7 +105,9 @@ public class PurchaseOrderService {
                 hasTieBreaker = true;
             }
             // 도착 예정일이 비어 있는 발주는 방향과 상관없이 맨 뒤로
-            orders.add(new Sort.Order(order.getDirection(), property, Sort.NullHandling.NULLS_LAST));
+            // (비어 있을 수 없는 필드에 NULLS LAST를 붙이면 PostgreSQL이 인덱스 순서로 읽지 못하고 전체를 정렬한다)
+            Sort.Order converted = new Sort.Order(order.getDirection(), property);
+            orders.add(property.equals(NULLABLE_SORT_PROPERTY) ? converted.nullsLast() : converted);
         }
 
         if (!hasTieBreaker) {
