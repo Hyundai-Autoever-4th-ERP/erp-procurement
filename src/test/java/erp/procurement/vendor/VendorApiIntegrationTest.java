@@ -18,6 +18,7 @@ import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -45,6 +46,9 @@ class VendorApiIntegrationTest {
     void getVendor_success() throws Exception {
         mockMvc.perform(get("/api/v1/vendors/VD-001"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.error").hasJsonPath())
+                .andExpect(jsonPath("$.error").value(nullValue()))
                 .andExpect(jsonPath("$.data.code").value("VD-001"))
                 .andExpect(jsonPath("$.data.name").value("모비스코리아"))
                 .andExpect(jsonPath("$.data.active").value(true));
@@ -55,6 +59,9 @@ class VendorApiIntegrationTest {
     void getVendor_notFound() throws Exception {
         mockMvc.perform(get("/api/v1/vendors/VD-999"))
                 .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.data").hasJsonPath())
+                .andExpect(jsonPath("$.data").value(nullValue()))
                 .andExpect(jsonPath("$.error.code").value("VENDOR_NOT_FOUND"))
                 .andExpect(jsonPath("$.error.message").value("공급사를 찾을 수 없습니다."));
     }
