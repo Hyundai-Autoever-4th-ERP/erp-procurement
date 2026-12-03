@@ -57,15 +57,15 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("vendorCode", VENDOR_CODE))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(5))
-                .andExpect(jsonPath("$.content[*].poNumber").value(contains(
+                .andExpect(jsonPath("$.data.totalElements").value(5))
+                .andExpect(jsonPath("$.data.content[*].poNumber").value(contains(
                         "PO-TEST-0005", "PO-TEST-0004", "PO-TEST-0003", "PO-TEST-0002", "PO-TEST-0001")))
-                .andExpect(jsonPath("$.content[*].vendorName").value(everyItem(is("테스트공급사"))))
-                .andExpect(jsonPath("$.content[3].status").value("CONFIRMED"))
-                .andExpect(jsonPath("$.content[3].lineCount").value(2))
-                .andExpect(jsonPath("$.content[3].createdBy").value("HQ002"))
-                .andExpect(jsonPath("$.content[3].createdByName").value("박철수"))
-                .andExpect(jsonPath("$.content[4].lineCount").value(0));
+                .andExpect(jsonPath("$.data.content[*].vendorName").value(everyItem(is("테스트공급사"))))
+                .andExpect(jsonPath("$.data.content[3].status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.content[3].lineCount").value(2))
+                .andExpect(jsonPath("$.data.content[3].createdBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.content[3].createdByName").value("박철수"))
+                .andExpect(jsonPath("$.data.content[4].lineCount").value(0));
     }
 
     @Test
@@ -75,13 +75,13 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("vendorCode", VENDOR_CODE).param("status", "CONFIRMED"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(2))
-                .andExpect(jsonPath("$.content[*].poNumber").value(contains("PO-TEST-0003", "PO-TEST-0002")))
-                .andExpect(jsonPath("$.statusCounts.all").value(5))
-                .andExpect(jsonPath("$.statusCounts.draft").value(1))
-                .andExpect(jsonPath("$.statusCounts.confirmed").value(2))
-                .andExpect(jsonPath("$.statusCounts.received").value(1))
-                .andExpect(jsonPath("$.statusCounts.cancelled").value(1));
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[*].poNumber").value(contains("PO-TEST-0003", "PO-TEST-0002")))
+                .andExpect(jsonPath("$.data.statusCounts.all").value(5))
+                .andExpect(jsonPath("$.data.statusCounts.draft").value(1))
+                .andExpect(jsonPath("$.data.statusCounts.confirmed").value(2))
+                .andExpect(jsonPath("$.data.statusCounts.received").value(1))
+                .andExpect(jsonPath("$.data.statusCounts.cancelled").value(1));
     }
 
     @Test
@@ -91,10 +91,10 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("vendorCode", VENDOR_CODE).param("delayed", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.content[0].poNumber").value("PO-TEST-0002"))
-                .andExpect(jsonPath("$.statusCounts.all").value(1))
-                .andExpect(jsonPath("$.statusCounts.confirmed").value(1));
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].poNumber").value("PO-TEST-0002"))
+                .andExpect(jsonPath("$.data.statusCounts.all").value(1))
+                .andExpect(jsonPath("$.data.statusCounts.confirmed").value(1));
     }
 
     @Test
@@ -104,8 +104,8 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("keyword", "  po-test-0003 "))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.content[0].poNumber").value("PO-TEST-0003"));
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].poNumber").value("PO-TEST-0003"));
     }
 
     @Test
@@ -115,7 +115,7 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("keyword", "테스트공급"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(5));
+                .andExpect(jsonPath("$.data.totalElements").value(5));
     }
 
     @ParameterizedTest
@@ -126,7 +126,7 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("keyword", keyword))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(0));
+                .andExpect(jsonPath("$.data.totalElements").value(0));
     }
 
     @Test
@@ -136,7 +136,7 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("vendorCode", VENDOR_CODE).param("sort", "totalAmount,desc"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].poNumber").value(contains(
+                .andExpect(jsonPath("$.data.content[*].poNumber").value(contains(
                         "PO-TEST-0002", "PO-TEST-0005", "PO-TEST-0003", "PO-TEST-0004", "PO-TEST-0001")));
     }
 
@@ -147,7 +147,7 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("vendorCode", VENDOR_CODE).param("sort", "vendorName,asc"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].poNumber").value(contains(
+                .andExpect(jsonPath("$.data.content[*].poNumber").value(contains(
                         "PO-TEST-0005", "PO-TEST-0004", "PO-TEST-0003", "PO-TEST-0002", "PO-TEST-0001")));
     }
 
@@ -161,7 +161,7 @@ class PurchaseOrderApiIntegrationTest {
                         .param("from", today.minusDays(7).toString())
                         .param("to", today.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].poNumber").value(contains(
+                .andExpect(jsonPath("$.data.content[*].poNumber").value(contains(
                         "PO-TEST-0005", "PO-TEST-0003", "PO-TEST-0001")));
     }
 
@@ -172,11 +172,11 @@ class PurchaseOrderApiIntegrationTest {
 
         mockMvc.perform(get(URL).param("vendorCode", VENDOR_CODE).param("size", "2").param("page", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].poNumber").value(contains("PO-TEST-0003", "PO-TEST-0002")))
-                .andExpect(jsonPath("$.page").value(1))
-                .andExpect(jsonPath("$.size").value(2))
-                .andExpect(jsonPath("$.totalElements").value(5))
-                .andExpect(jsonPath("$.totalPages").value(3));
+                .andExpect(jsonPath("$.data.content[*].poNumber").value(contains("PO-TEST-0003", "PO-TEST-0002")))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.size").value(2))
+                .andExpect(jsonPath("$.data.totalElements").value(5))
+                .andExpect(jsonPath("$.data.totalPages").value(3));
     }
 
     @Test
@@ -202,25 +202,25 @@ class PurchaseOrderApiIntegrationTest {
     void list_invalidRequest(String query) throws Exception {
         mockMvc.perform(get(URL + "?" + query))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
     @DisplayName("KPI는 취소를 뺀 전체, 승인 대기, 도착 예정, 지연 건수를 센다")
     void kpi_counts() throws Exception {
-        long activeTotal = readLong(URL + "/summary", "$.activeTotal");
-        long draft = readLong(URL + "/summary", "$.draft");
-        long confirmed = readLong(URL + "/summary", "$.confirmed");
-        long delayed = readLong(URL + "/summary", "$.delayed");
+        long activeTotal = readLong(URL + "/summary", "$.data.activeTotal");
+        long draft = readLong(URL + "/summary", "$.data.draft");
+        long confirmed = readLong(URL + "/summary", "$.data.confirmed");
+        long delayed = readLong(URL + "/summary", "$.data.delayed");
 
         givenOrders();
 
         mockMvc.perform(get(URL + "/summary"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.activeTotal").value(activeTotal + 4))
-                .andExpect(jsonPath("$.draft").value(draft + 1))
-                .andExpect(jsonPath("$.confirmed").value(confirmed + 2))
-                .andExpect(jsonPath("$.delayed").value(delayed + 1));
+                .andExpect(jsonPath("$.data.activeTotal").value(activeTotal + 4))
+                .andExpect(jsonPath("$.data.draft").value(draft + 1))
+                .andExpect(jsonPath("$.data.confirmed").value(confirmed + 2))
+                .andExpect(jsonPath("$.data.delayed").value(delayed + 1));
     }
 
     private void givenOrders() {

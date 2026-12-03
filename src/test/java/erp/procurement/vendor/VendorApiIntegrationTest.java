@@ -18,6 +18,7 @@ import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -45,9 +46,12 @@ class VendorApiIntegrationTest {
     void getVendor_success() throws Exception {
         mockMvc.perform(get("/api/v1/vendors/VD-001"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("VD-001"))
-                .andExpect(jsonPath("$.name").value("모비스코리아"))
-                .andExpect(jsonPath("$.active").value(true));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.error").hasJsonPath())
+                .andExpect(jsonPath("$.error").value(nullValue()))
+                .andExpect(jsonPath("$.data.code").value("VD-001"))
+                .andExpect(jsonPath("$.data.name").value("모비스코리아"))
+                .andExpect(jsonPath("$.data.active").value(true));
     }
 
     @Test
@@ -55,8 +59,11 @@ class VendorApiIntegrationTest {
     void getVendor_notFound() throws Exception {
         mockMvc.perform(get("/api/v1/vendors/VD-999"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("VENDOR_NOT_FOUND"))
-                .andExpect(jsonPath("$.message").value("공급사를 찾을 수 없습니다."));
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.data").hasJsonPath())
+                .andExpect(jsonPath("$.data").value(nullValue()))
+                .andExpect(jsonPath("$.error.code").value("VENDOR_NOT_FOUND"))
+                .andExpect(jsonPath("$.error.message").value("공급사를 찾을 수 없습니다."));
     }
 
     @Test
@@ -64,9 +71,9 @@ class VendorApiIntegrationTest {
     void getVendors_activeOnly() throws Exception {
         mockMvc.perform(get("/api/v1/vendors").param("active", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].code", hasItem("VD-001")))
-                .andExpect(jsonPath("$.content[*].code", not(hasItem("VD-006"))))
-                .andExpect(jsonPath("$.content[*].active", everyItem(is(true))));
+                .andExpect(jsonPath("$.data.content[*].code", hasItem("VD-001")))
+                .andExpect(jsonPath("$.data.content[*].code", not(hasItem("VD-006"))))
+                .andExpect(jsonPath("$.data.content[*].active", everyItem(is(true))));
     }
 
     @Test
@@ -74,9 +81,9 @@ class VendorApiIntegrationTest {
     void getVendors_keyword() throws Exception {
         mockMvc.perform(get("/api/v1/vendors").param("keyword", "만도"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].code", hasItem("VD-002")))
-                .andExpect(jsonPath("$.content[*].code", not(hasItem("VD-001"))))
-                .andExpect(jsonPath("$.content[*].name", everyItem(containsString("만도"))));
+                .andExpect(jsonPath("$.data.content[*].code", hasItem("VD-002")))
+                .andExpect(jsonPath("$.data.content[*].code", not(hasItem("VD-001"))))
+                .andExpect(jsonPath("$.data.content[*].name", everyItem(containsString("만도"))));
     }
 
     @Test
@@ -84,7 +91,7 @@ class VendorApiIntegrationTest {
     void getVendors_invalidActive() throws Exception {
         mockMvc.perform(get("/api/v1/vendors").param("active", "abc"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -92,7 +99,7 @@ class VendorApiIntegrationTest {
     void getVendors_invalidSort() throws Exception {
         mockMvc.perform(get("/api/v1/vendors").param("sort", "password,asc"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -112,13 +119,13 @@ class VendorApiIntegrationTest {
         mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/v1/vendors/VD-900"))
-                .andExpect(jsonPath("$.code").value("VD-900"))
-                .andExpect(jsonPath("$.name").value("테스트부품"))
-                .andExpect(jsonPath("$.active").value(true));
+                .andExpect(jsonPath("$.data.code").value("VD-900"))
+                .andExpect(jsonPath("$.data.name").value("테스트부품"))
+                .andExpect(jsonPath("$.data.active").value(true));
 
         mockMvc.perform(get("/api/v1/vendors/VD-900"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.contactPerson").value("홍길동"));
+                .andExpect(jsonPath("$.data.contactPerson").value("홍길동"));
     }
 
     @Test
@@ -130,7 +137,7 @@ class VendorApiIntegrationTest {
 
         mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("VENDOR_CODE_DUPLICATED"));
+                .andExpect(jsonPath("$.error.code").value("VENDOR_CODE_DUPLICATED"));
     }
 
     @Test
@@ -142,7 +149,7 @@ class VendorApiIntegrationTest {
 
         mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @ParameterizedTest
@@ -155,7 +162,7 @@ class VendorApiIntegrationTest {
 
         mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -163,7 +170,7 @@ class VendorApiIntegrationTest {
     void createVendor_malformedJson() throws Exception {
         mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content("{\"code\":"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -175,10 +182,10 @@ class VendorApiIntegrationTest {
 
         mockMvc.perform(patch("/api/v1/vendors/VD-001").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.contactPerson").value("박지은"))
-                .andExpect(jsonPath("$.name").value("모비스코리아"))
-                .andExpect(jsonPath("$.phone").value("02-1234-5678"))
-                .andExpect(jsonPath("$.active").value(true));
+                .andExpect(jsonPath("$.data.contactPerson").value("박지은"))
+                .andExpect(jsonPath("$.data.name").value("모비스코리아"))
+                .andExpect(jsonPath("$.data.phone").value("02-1234-5678"))
+                .andExpect(jsonPath("$.data.active").value(true));
     }
 
     @Test
@@ -186,11 +193,11 @@ class VendorApiIntegrationTest {
     void updateVendor_deactivate() throws Exception {
         mockMvc.perform(patch("/api/v1/vendors/VD-001").contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(false));
+                .andExpect(jsonPath("$.data.active").value(false));
 
         mockMvc.perform(get("/api/v1/vendors").param("active", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].code", not(hasItem("VD-001"))));
+                .andExpect(jsonPath("$.data.content[*].code", not(hasItem("VD-001"))));
     }
 
     @Test
@@ -198,7 +205,7 @@ class VendorApiIntegrationTest {
     void updateVendor_activate() throws Exception {
         mockMvc.perform(patch("/api/v1/vendors/VD-006").contentType(MediaType.APPLICATION_JSON).content("{\"active\":true}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(true));
+                .andExpect(jsonPath("$.data.active").value(true));
     }
 
     @Test
@@ -206,7 +213,7 @@ class VendorApiIntegrationTest {
     void updateVendor_blankName() throws Exception {
         mockMvc.perform(patch("/api/v1/vendors/VD-001").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"   \"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -214,7 +221,7 @@ class VendorApiIntegrationTest {
     void updateVendor_notFound() throws Exception {
         mockMvc.perform(patch("/api/v1/vendors/VD-999").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"아무거나\"}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("VENDOR_NOT_FOUND"));
+                .andExpect(jsonPath("$.error.code").value("VENDOR_NOT_FOUND"));
     }
 
     @Test
@@ -222,7 +229,7 @@ class VendorApiIntegrationTest {
     void unknownPath_notFound() throws Exception {
         mockMvc.perform(get("/api/v1/vendorz"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(jsonPath("$.error.code").value("RESOURCE_NOT_FOUND"));
     }
 
     @Test
@@ -230,6 +237,6 @@ class VendorApiIntegrationTest {
     void unsupportedMethod_methodNotAllowed() throws Exception {
         mockMvc.perform(delete("/api/v1/vendors/VD-001"))
                 .andExpect(status().isMethodNotAllowed())
-                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+                .andExpect(jsonPath("$.error.code").value("METHOD_NOT_ALLOWED"));
     }
 }

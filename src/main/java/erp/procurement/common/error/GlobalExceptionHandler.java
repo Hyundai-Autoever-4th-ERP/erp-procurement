@@ -1,5 +1,6 @@
 package erp.procurement.common.error;
 
+import erp.procurement.common.response.ApiResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
@@ -19,60 +20,61 @@ public class GlobalExceptionHandler {
 
     // BusinessException이 오면 이 메서드가 처리한다
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
+    public ResponseEntity<ApiResult<Void>> handleBusiness(BusinessException e) {
         // 예외에 실려 온 ErrorCode로 응답
         return toResponse(e.getErrorCode());
     }
 
     // ?active=abc 처럼 파라미터를 지정한 타입(Boolean)으로 변환할 수 없을 때 → 400
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+    public ResponseEntity<ApiResult<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
     }
 
     // 요청 본문 검증 실패 (예: @NotBlank, @Pattern 위반) → 400
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
+    public ResponseEntity<ApiResult<Void>> handleValidation(MethodArgumentNotValidException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
     }
 
     // 요청 본문을 읽을 수 없음 (예: JSON 문법 오류, 본문 없음, 필드 타입 불일치) → 400
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
+    public ResponseEntity<ApiResult<Void>> handleNotReadable(HttpMessageNotReadableException e) {
         return toResponse(ErrorCode.INVALID_REQUEST);
     }
 
     // 동시 수정 충돌: 내가 읽은 뒤 다른 요청이 먼저 수정·커밋해서 @Version이 맞지 않음 → 409
     // 커밋 시점에 터지므로 서비스가 아니라 여기서 잡는다
     @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ResponseEntity<ErrorResponse> handleOptimisticLock(OptimisticLockingFailureException e) {
+    public ResponseEntity<ApiResult<Void>> handleOptimisticLock(OptimisticLockingFailureException e) {
         log.warn("동시 수정 충돌: {}", e.getMessage());
         return toResponse(ErrorCode.CONCURRENT_MODIFICATION);
     }
 
     // 없는 경로 (예: /api/v1/vendorz) → 404
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
+    public ResponseEntity<ApiResult<Void>> handleNoResource(NoResourceFoundException e) {
         return toResponse(ErrorCode.RESOURCE_NOT_FOUND);
     }
 
     // 지원하지 않는 HTTP 메서드 (예: DELETE /api/v1/vendors/VD-001) → 405
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+    public ResponseEntity<ApiResult<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
         return toResponse(ErrorCode.METHOD_NOT_ALLOWED);
     }
 
     // 위 핸들러들이 처리하지 못한 모든 예외 → 500
     // 내부 정보(스택 트레이스, SQL)는 응답에 넣지 않고 서버 로그에만 남긴다
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
+    public ResponseEntity<ApiResult<Void>> handleUnexpected(Exception e) {
         log.error("예상하지 못한 오류", e);
         return toResponse(ErrorCode.INTERNAL_ERROR);
     }
 
     // HTTP 상태 + (헤더는 Jackson 컨버터가 (궁금하면 더 찾아보기)) + 본문(에러 코드 + 메시지)를 건네줌
-    private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode) {
+    // 본문은 공통 응답 형식으로 감싼다 (success = false, error = 에러 코드 + 메시지)
+    private ResponseEntity<ApiResult<Void>> toResponse(ErrorCode errorCode) {
         return ResponseEntity.status(errorCode.getStatus())
-                .body(ErrorResponse.of(errorCode));
+                .body(ApiResult.failure(errorCode));
     }
 }

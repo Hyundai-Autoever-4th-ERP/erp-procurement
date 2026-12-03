@@ -27,6 +27,22 @@ IntelliJ에서는 프로젝트 SDK와 Gradle JVM을 25로 설정하고 `Procurem
 - API 문서 [Swagger UI](http://localhost:8084/swagger-ui/index.html)
 - 테스트는 로컬 DB를 실행한 상태에서 `./gradlew test`로 확인합니다.
 
+
+## API 응답 형식
+
+모든 API는 팀 공통 형식으로 응답합니다.
+
+```json
+{ "success": true, "data": { "code": "VD-001", "name": "모비스코리아" }, "error": null }
+```
+
+```json
+{ "success": false, "data": null, "error": { "code": "VENDOR_NOT_FOUND", "message": "공급사를 찾을 수 없습니다." } }
+```
+
+- 성공하면 `data`에 결과가 담기고, 실패하면 `error`에 에러 코드와 한글 메시지가 담깁니다.
+- 프론트는 HTTP 상태 코드와 `error.code`로 분기합니다. 에러 코드 목록은 `ErrorCode`에 있습니다.
+
 ## 로컬 DB 접속
 
 | 접속 항목 | 값 |
