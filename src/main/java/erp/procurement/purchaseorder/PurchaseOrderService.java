@@ -3,6 +3,7 @@ package erp.procurement.purchaseorder;
 import erp.procurement.common.error.BusinessException;
 import erp.procurement.common.error.ErrorCode;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderSummaryResponse;
 import erp.procurement.purchaseorder.dto.response.StatusCounts;
@@ -68,6 +69,11 @@ public class PurchaseOrderService {
                 condition.vendorCode(), from, to, delayedBefore, pattern));
 
         return PurchaseOrderListResponse.of(page, statusCounts);
+    }
+
+    // KPI 요약 (쿼리 한 번이라 네 숫자가 항상 같은 시점 기준. 지연 판단은 목록의 delayed 필터와 같은 "오늘")
+    public PurchaseOrderKpiResponse getKpi() {
+        return purchaseOrderRepository.summarize(LocalDate.now(BUSINESS_ZONE));
     }
 
     // 기간은 둘 다 보내거나 둘 다 생략. 시작일이 종료일보다 늦거나 365일을 넘으면 400

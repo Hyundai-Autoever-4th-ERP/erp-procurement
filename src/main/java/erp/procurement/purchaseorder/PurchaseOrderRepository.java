@@ -1,5 +1,6 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderSummaryResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -68,4 +69,16 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
                                                  @Param("to") LocalDateTime to,
                                                  @Param("delayedBefore") LocalDate delayedBefore,
                                                  @Param("pattern") String pattern);
+
+    // KPI 요약: 조건마다 해당하는 행만 세서, 한 번의 쿼리로 카드 4개 숫자를 만든다
+    @Query("""
+            select new erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse(
+                count(case when po.status <> erp.procurement.purchaseorder.PurchaseOrderStatus.CANCELLED then 1 end),
+                count(case when po.status = erp.procurement.purchaseorder.PurchaseOrderStatus.DRAFT then 1 end),
+                count(case when po.status = erp.procurement.purchaseorder.PurchaseOrderStatus.CONFIRMED then 1 end),
+                count(case when po.status = erp.procurement.purchaseorder.PurchaseOrderStatus.CONFIRMED
+                                and po.expectedArrival < :today then 1 end))
+            from PurchaseOrder po
+            """)
+    PurchaseOrderKpiResponse summarize(@Param("today") LocalDate today);
 }

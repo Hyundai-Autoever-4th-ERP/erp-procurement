@@ -2,6 +2,7 @@ package erp.procurement.purchaseorder;
 
 import erp.procurement.purchaseorder.docs.PurchaseOrderApi;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -25,5 +26,11 @@ public class PurchaseOrderController implements PurchaseOrderApi {
         PurchaseOrderSearchCondition condition = new PurchaseOrderSearchCondition(
                 status, vendorCode, from, to, Boolean.TRUE.equals(delayed), keyword);
         return purchaseOrderService.getPurchaseOrders(condition, pageable);
+    }
+
+    // KPI 요약 (PO-01 상단 카드)
+    @Override
+    public PurchaseOrderKpiResponse getKpi() {
+        return purchaseOrderService.getKpi();
     }
 }

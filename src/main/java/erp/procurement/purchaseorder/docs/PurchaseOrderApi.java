@@ -1,6 +1,7 @@
 package erp.procurement.purchaseorder.docs;
 
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -26,4 +27,7 @@ public interface PurchaseOrderApi {
             @RequestParam(name = "delayed", required = false) Boolean delayed,
             @RequestParam(name = "keyword", required = false) String keyword,
             @ParameterObject @PageableDefault(size = 20, sort = "poNumber", direction = Sort.Direction.DESC) Pageable pageable);
+
+    @GetMapping("/summary")
+    PurchaseOrderKpiResponse getKpi();
 }
