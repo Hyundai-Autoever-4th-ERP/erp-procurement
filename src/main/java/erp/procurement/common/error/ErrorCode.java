@@ -19,6 +19,10 @@ public enum ErrorCode {
     CONCURRENT_MODIFICATION(HttpStatus.CONFLICT, "다른 사용자가 먼저 수정했습니다. 새로고침 후 다시 시도해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다."),
 
+    // 인증·인가
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
+    FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+
     // 공급사
     VENDOR_NOT_FOUND(HttpStatus.NOT_FOUND, "공급사를 찾을 수 없습니다."),
     VENDOR_CODE_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 공급사 코드입니다.");
