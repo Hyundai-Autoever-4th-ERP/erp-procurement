@@ -1,5 +1,6 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.docs.PurchaseOrderApi;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
@@ -20,17 +21,17 @@ public class PurchaseOrderController implements PurchaseOrderApi {
 
     // 목록 조회 (delayed를 생략하면 지연 필터를 쓰지 않는다)
     @Override
-    public PurchaseOrderListResponse getPurchaseOrders(PurchaseOrderStatus status, String vendorCode,
-                                                       LocalDate from, LocalDate to, Boolean delayed,
-                                                       String keyword, Pageable pageable) {
+    public ApiResult<PurchaseOrderListResponse> getPurchaseOrders(PurchaseOrderStatus status, String vendorCode,
+                                                                  LocalDate from, LocalDate to, Boolean delayed,
+                                                                  String keyword, Pageable pageable) {
         PurchaseOrderSearchCondition condition = new PurchaseOrderSearchCondition(
                 status, vendorCode, from, to, Boolean.TRUE.equals(delayed), keyword);
-        return purchaseOrderService.getPurchaseOrders(condition, pageable);
+        return ApiResult.success(purchaseOrderService.getPurchaseOrders(condition, pageable));
     }
 
     // KPI 요약 (PO-01 상단 카드)
     @Override
-    public PurchaseOrderKpiResponse getKpi() {
-        return purchaseOrderService.getKpi();
+    public ApiResult<PurchaseOrderKpiResponse> getKpi() {
+        return ApiResult.success(purchaseOrderService.getKpi());
     }
 }

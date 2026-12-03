@@ -1,6 +1,6 @@
 package erp.procurement.vendor.docs;
 
-import erp.procurement.common.error.ErrorResponse;
+import erp.procurement.common.response.ApiResult;
 import erp.procurement.common.response.PageResponse;
 import erp.procurement.vendor.dto.request.VendorCreateRequest;
 import erp.procurement.vendor.dto.request.VendorUpdateRequest;
@@ -53,10 +53,10 @@ public interface VendorApi {
             - 허용하지 않는 정렬 필드 (예: `sort=password,asc`)
             """,
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVALID_REQUEST)))
     @GetMapping
-    PageResponse<VendorSummaryResponse> getVendors(
+    ApiResult<PageResponse<VendorSummaryResponse>> getVendors(
             @Parameter(description = "거래 가능 여부 (true: 활성만, false: 비활성만, 생략: 전체)")
             @RequestParam(name = "active", required = false) Boolean active,
             @Parameter(description = "검색어 (공급사 코드나 이름의 일부)", example = "모비스")
@@ -73,14 +73,13 @@ public interface VendorApi {
             """)
     @ApiResponse(responseCode = "200", description = "조회 성공",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = VendorDetailResponse.class),
                     examples = @ExampleObject(value = DETAIL_RESPONSE)))
     @ApiResponse(responseCode = "404", description = "해당 코드의 공급사가 없음",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = VENDOR_NOT_FOUND)))
     @GetMapping("/{code}")
-    VendorDetailResponse getVendor(
+    ApiResult<VendorDetailResponse> getVendor(
             @Parameter(description = "공급사 코드", example = "VD-001")
             @PathVariable("code") String code);
 
@@ -99,7 +98,6 @@ public interface VendorApi {
             headers = @Header(name = "Location", description = "새 공급사 주소 (예: /api/v1/vendors/VD-007)",
                     schema = @Schema(type = "string")),
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = VendorDetailResponse.class),
                     examples = @ExampleObject(value = CREATE_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
             요청 값 오류
@@ -109,14 +107,14 @@ public interface VendorApi {
             - JSON 형식 오류
             """,
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVALID_REQUEST)))
     @ApiResponse(responseCode = "409", description = "이미 사용 중인 공급사 코드",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = VENDOR_CODE_DUPLICATED)))
     @PostMapping
-    ResponseEntity<VendorDetailResponse> createVendor(
+    ResponseEntity<ApiResult<VendorDetailResponse>> createVendor(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = VendorCreateRequest.class),
@@ -139,7 +137,6 @@ public interface VendorApi {
             """)
     @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 상세 정보 반환)",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = VendorDetailResponse.class),
                     examples = @ExampleObject(value = UPDATE_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
             요청 값 오류
@@ -149,18 +146,18 @@ public interface VendorApi {
             - JSON 형식 오류
             """,
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVALID_REQUEST)))
     @ApiResponse(responseCode = "404", description = "해당 코드의 공급사가 없음",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = VENDOR_NOT_FOUND)))
     @ApiResponse(responseCode = "409", description = "동시 수정 충돌 (다른 사용자가 먼저 수정함)",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = CONCURRENT_MODIFICATION)))
     @PatchMapping("/{code}")
-    VendorDetailResponse updateVendor(
+    ApiResult<VendorDetailResponse> updateVendor(
             @Parameter(description = "수정할 공급사 코드", example = "VD-001")
             @PathVariable("code") String code,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -207,68 +204,100 @@ public interface VendorApi {
     // 정상 응답 예시
     String LIST_RESPONSE = """
             {
-              "content": [
-                { "code": "VD-001", "name": "모비스코리아", "active": true },
-                { "code": "VD-002", "name": "만도오토", "active": true }
-              ],
-              "page": 0,
-              "size": 2,
-              "totalElements": 6,
-              "totalPages": 3
+              "success": true,
+              "data": {
+                "content": [
+                  { "code": "VD-001", "name": "모비스코리아", "active": true },
+                  { "code": "VD-002", "name": "만도오토", "active": true }
+                ],
+                "page": 0,
+                "size": 2,
+                "totalElements": 6,
+                "totalPages": 3
+              },
+              "error": null
             }""";
 
     String DETAIL_RESPONSE = """
             {
-              "code": "VD-001",
-              "name": "모비스코리아",
-              "contactPerson": "김태훈",
-              "phone": "02-1234-5678",
-              "address": "서울특별시 강남구 역삼동",
-              "active": true
+              "success": true,
+              "data": {
+                "code": "VD-001",
+                "name": "모비스코리아",
+                "contactPerson": "김태훈",
+                "phone": "02-1234-5678",
+                "address": "서울특별시 강남구 역삼동",
+                "active": true
+              },
+              "error": null
             }""";
 
     String CREATE_RESPONSE = """
             {
-              "code": "VD-007",
-              "name": "대성정밀",
-              "contactPerson": "윤가영",
-              "phone": "031-888-1234",
-              "address": "경기도 화성시 남양읍",
-              "active": true
+              "success": true,
+              "data": {
+                "code": "VD-007",
+                "name": "대성정밀",
+                "contactPerson": "윤가영",
+                "phone": "031-888-1234",
+                "address": "경기도 화성시 남양읍",
+                "active": true
+              },
+              "error": null
             }""";
 
     String UPDATE_RESPONSE = """
             {
-              "code": "VD-001",
-              "name": "모비스코리아",
-              "contactPerson": "박지은",
-              "phone": "02-1234-5678",
-              "address": "서울특별시 강남구 역삼동",
-              "active": true
+              "success": true,
+              "data": {
+                "code": "VD-001",
+                "name": "모비스코리아",
+                "contactPerson": "박지은",
+                "phone": "02-1234-5678",
+                "address": "서울특별시 강남구 역삼동",
+                "active": true
+              },
+              "error": null
             }""";
 
     // 오류 응답 예시
     String INVALID_REQUEST = """
             {
-              "code": "INVALID_REQUEST",
-              "message": "요청 값이 올바르지 않습니다."
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "INVALID_REQUEST",
+                "message": "요청 값이 올바르지 않습니다."
+              }
             }""";
 
     String VENDOR_NOT_FOUND = """
             {
-              "code": "VENDOR_NOT_FOUND",
-              "message": "공급사를 찾을 수 없습니다."
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "VENDOR_NOT_FOUND",
+                "message": "공급사를 찾을 수 없습니다."
+              }
             }""";
 
     String VENDOR_CODE_DUPLICATED = """
             {
-              "code": "VENDOR_CODE_DUPLICATED",
-              "message": "이미 사용 중인 공급사 코드입니다."
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "VENDOR_CODE_DUPLICATED",
+                "message": "이미 사용 중인 공급사 코드입니다."
+              }
             }""";
 
     String CONCURRENT_MODIFICATION = """
             {
-              "code": "CONCURRENT_MODIFICATION",
-              "message": "다른 사용자가 먼저 수정했습니다. 새로고침 후 다시 시도해 주세요."
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "CONCURRENT_MODIFICATION",
+                "message": "다른 사용자가 먼저 수정했습니다. 새로고침 후 다시 시도해 주세요."
+              }
             }""";
 }

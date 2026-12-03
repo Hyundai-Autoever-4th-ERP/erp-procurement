@@ -1,6 +1,6 @@
 package erp.procurement.purchaseorder.docs;
 
-import erp.procurement.common.error.ErrorResponse;
+import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
@@ -44,7 +44,6 @@ public interface PurchaseOrderApi {
             """)
     @ApiResponse(responseCode = "200", description = "조회 성공",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = PurchaseOrderListResponse.class),
                     examples = @ExampleObject(value = LIST_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
             요청 값 오류
@@ -57,10 +56,10 @@ public interface PurchaseOrderApi {
             - 허용하지 않는 정렬 필드 (예: `sort=note,asc`)
             """,
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = ErrorResponse.class),
+                    schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVALID_REQUEST)))
     @GetMapping
-    PurchaseOrderListResponse getPurchaseOrders(
+    ApiResult<PurchaseOrderListResponse> getPurchaseOrders(
             @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
             @RequestParam(name = "status", required = false) PurchaseOrderStatus status,
             @Parameter(description = "공급사 코드 (정확히 일치)", example = "VD-001")
@@ -90,69 +89,80 @@ public interface PurchaseOrderApi {
             """)
     @ApiResponse(responseCode = "200", description = "조회 성공",
             content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = PurchaseOrderKpiResponse.class),
                     examples = @ExampleObject(value = KPI_RESPONSE)))
     @GetMapping("/summary")
-    PurchaseOrderKpiResponse getKpi();
+    ApiResult<PurchaseOrderKpiResponse> getKpi();
 
     // 정상 응답 예시
     String LIST_RESPONSE = """
             {
-              "content": [
-                {
-                  "poNumber": "PO-2026-0004",
-                  "vendorCode": "VD-004",
-                  "vendorName": "동방전장",
-                  "lineCount": 2,
-                  "totalAmount": 4210000.00,
-                  "status": "CONFIRMED",
-                  "expectedArrival": "2026-12-05",
-                  "receivedAt": null,
-                  "cancelledAt": null,
-                  "createdBy": "HQ002",
-                  "createdByName": "박철수",
-                  "createdAt": "2026-11-28T09:30:00"
-                },
-                {
-                  "poNumber": "PO-2026-0003",
-                  "vendorCode": "VD-002",
-                  "vendorName": "만도오토",
-                  "lineCount": 3,
-                  "totalAmount": 5070000.00,
-                  "status": "CONFIRMED",
-                  "expectedArrival": "2026-11-30",
-                  "receivedAt": null,
-                  "cancelledAt": null,
-                  "createdBy": "HQ002",
-                  "createdByName": "박철수",
-                  "createdAt": "2026-11-19T09:30:00"
+              "success": true,
+              "data": {
+                "content": [
+                  {
+                    "poNumber": "PO-2026-0004",
+                    "vendorCode": "VD-004",
+                    "vendorName": "동방전장",
+                    "lineCount": 2,
+                    "totalAmount": 4210000.00,
+                    "status": "CONFIRMED",
+                    "expectedArrival": "2026-12-05",
+                    "receivedAt": null,
+                    "cancelledAt": null,
+                    "createdBy": "HQ002",
+                    "createdByName": "박철수",
+                    "createdAt": "2026-11-28T09:30:00"
+                  },
+                  {
+                    "poNumber": "PO-2026-0003",
+                    "vendorCode": "VD-002",
+                    "vendorName": "만도오토",
+                    "lineCount": 3,
+                    "totalAmount": 5070000.00,
+                    "status": "CONFIRMED",
+                    "expectedArrival": "2026-11-30",
+                    "receivedAt": null,
+                    "cancelledAt": null,
+                    "createdBy": "HQ002",
+                    "createdByName": "박철수",
+                    "createdAt": "2026-11-19T09:30:00"
+                  }
+                ],
+                "page": 0,
+                "size": 20,
+                "totalElements": 2,
+                "totalPages": 1,
+                "statusCounts": {
+                  "all": 6,
+                  "draft": 1,
+                  "confirmed": 2,
+                  "received": 2,
+                  "cancelled": 1
                 }
-              ],
-              "page": 0,
-              "size": 20,
-              "totalElements": 2,
-              "totalPages": 1,
-              "statusCounts": {
-                "all": 6,
-                "draft": 1,
-                "confirmed": 2,
-                "received": 2,
-                "cancelled": 1
-              }
+              },
+              "error": null
             }""";
 
     String KPI_RESPONSE = """
             {
-              "activeTotal": 5,
-              "draft": 1,
-              "confirmed": 2,
-              "delayed": 1
+              "success": true,
+              "data": {
+                "activeTotal": 5,
+                "draft": 1,
+                "confirmed": 2,
+                "delayed": 1
+              },
+              "error": null
             }""";
 
     // 오류 응답 예시
     String INVALID_REQUEST = """
             {
-              "code": "INVALID_REQUEST",
-              "message": "요청 값이 올바르지 않습니다."
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "INVALID_REQUEST",
+                "message": "요청 값이 올바르지 않습니다."
+              }
             }""";
 }
