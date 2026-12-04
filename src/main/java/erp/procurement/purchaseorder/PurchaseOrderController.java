@@ -1,15 +1,19 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.common.auth.AuthUser;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.docs.PurchaseOrderApi;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URI;
 import java.time.LocalDate;
 
 // @Controller + @ResponseBody
@@ -40,5 +44,15 @@ public class PurchaseOrderController implements PurchaseOrderApi {
     @Override
     public ApiResult<PurchaseOrderDetailResponse> getPurchaseOrder(String poNumber) {
         return ApiResult.success(purchaseOrderService.getPurchaseOrder(poNumber));
+    }
+
+    // 작성 (PO-02) → 201 Created + Location 헤더(새 발주 주소) + 상세 응답
+    @Override
+    public ResponseEntity<ApiResult<PurchaseOrderDetailResponse>> createPurchaseOrder(
+            AuthUser user, PurchaseOrderCreateRequest request) {
+        PurchaseOrderDetailResponse response =
+                purchaseOrderService.createPurchaseOrder(request, user.employeeNumber(), user.name());
+        return ResponseEntity.created(URI.create("/api/v1/purchase-orders/" + response.poNumber()))
+                .body(ApiResult.success(response));
     }
 }

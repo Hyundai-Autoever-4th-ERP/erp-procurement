@@ -1,14 +1,21 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.client.item.ItemClient;
+import erp.procurement.client.item.ItemInfo;
 import erp.procurement.common.error.BusinessException;
 import erp.procurement.common.error.ErrorCode;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderLineRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderSummaryResponse;
 import erp.procurement.purchaseorder.dto.response.StatusCounts;
+import erp.procurement.vendor.Vendor;
+import erp.procurement.vendor.VendorRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -49,8 +56,13 @@ public class PurchaseOrderService {
     // 업무 기준 시간대 (지연 판단의 "오늘")
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
+    // 발주번호 형식 (PO-연도-4자리 순번, 예: PO-2026-0001)
+    private static final String PO_NUMBER_FORMAT = "PO-%d-%04d";
+
     // 생성자 주입
     private final PurchaseOrderRepository purchaseOrderRepository;
+    private final VendorRepository vendorRepository;
+    private final ItemClient itemClient;
 
     // 목록 조회 (목록·전체 건수·상태별 건수가 같은 시점의 데이터를 보도록 REPEATABLE READ)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -84,6 +96,40 @@ public class PurchaseOrderService {
     public PurchaseOrderDetailResponse getPurchaseOrder(String poNumber) {
         PurchaseOrder purchaseOrder = purchaseOrderRepository.findDetailByPoNumber(poNumber)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 발주 작성: DRAFT 상태로 만들고, 품목의 부품명·단가는 지금 Item 값을 복사해 저장한다
+    @Transactional
+    public PurchaseOrderDetailResponse createPurchaseOrder(PurchaseOrderCreateRequest request,
+                                                           String createdBy, String createdByName) {
+        // 도착 예정일은 오늘(한국 시간) 이후만
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        if (request.expectedArrival().isBefore(today)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 공급사: 없으면 404, 거래 중단이면 409
+        Vendor vendor = vendorRepository.findByCode(request.vendorCode())
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENDOR_NOT_FOUND));
+        if (!vendor.isActive()) {
+            throw new BusinessException(ErrorCode.VENDOR_INACTIVE);
+        }
+
+        // 부품: 지금 이름·단가를 가져와 스냅샷으로 쓴다 (없으면 404, 거래 중단이면 409)
+        List<DraftLine> draftLines = toDraftLines(request.lines());
+
+        PurchaseOrder purchaseOrder = PurchaseOrder.draft(nextPoNumber(today.getYear()), vendor,
+                request.targetWarehouseCode(), request.expectedArrival(), request.note(),
+                createdBy, createdByName, LocalDateTime.now(BUSINESS_ZONE), draftLines);
+
+        try {
+            // 바로 INSERT를 실행해서 발주번호 UNIQUE 위반을 이 자리에서 잡는다
+            purchaseOrderRepository.saveAndFlush(purchaseOrder);
+        } catch (DataIntegrityViolationException e) {
+            // 동시에 작성되어 같은 번호를 받은 경우 → DB UNIQUE 제약이 막음 → 409 (다시 요청하면 다음 번호를 받는다)
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_NUMBER_CONFLICT);
+        }
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
@@ -135,5 +181,33 @@ public class PurchaseOrderService {
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         return "%" + escaped + "%";
+    }
+
+    // 요청 품목 + Item 부품 정보 → 도메인이 쓰는 작성 재료
+    private List<DraftLine> toDraftLines(List<PurchaseOrderLineRequest> lines) {
+        Map<String, ItemInfo> items = itemClient.findBySkus(
+                lines.stream().map(PurchaseOrderLineRequest::sku).toList());
+
+        List<DraftLine> draftLines = new ArrayList<>();
+        for (PurchaseOrderLineRequest line : lines) {
+            ItemInfo item = items.get(line.sku());
+            if (item == null) {
+                throw new BusinessException(ErrorCode.ITEM_NOT_FOUND);
+            }
+            if (!item.active()) {
+                throw new BusinessException(ErrorCode.ITEM_INACTIVE);
+            }
+            draftLines.add(new DraftLine(item.sku(), item.name(), item.unitPrice(), line.quantity()));
+        }
+        return draftLines;
+    }
+
+    // 올해 발주번호 중 가장 큰 순번 + 1 (올해 첫 발주면 0001)
+    private String nextPoNumber(int year) {
+        String prefix = "PO-" + year + "-";
+        int next = purchaseOrderRepository.findMaxPoNumber(prefix + "%")
+                .map(max -> Integer.parseInt(max.substring(prefix.length())) + 1)
+                .orElse(1);
+        return String.format(PO_NUMBER_FORMAT, year, next);
     }
 }

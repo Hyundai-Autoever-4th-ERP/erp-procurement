@@ -26,9 +26,15 @@ public enum ErrorCode {
     // 공급사
     VENDOR_NOT_FOUND(HttpStatus.NOT_FOUND, "공급사를 찾을 수 없습니다."),
     VENDOR_CODE_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 공급사 코드입니다."),
+    VENDOR_INACTIVE(HttpStatus.CONFLICT, "거래가 중단된 공급사입니다."),
+
+    // 부품
+    ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "부품을 찾을 수 없습니다."),
+    ITEM_INACTIVE(HttpStatus.CONFLICT, "거래가 중단된 부품입니다."),
 
     // 구매 발주
-    PURCHASE_ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "구매 발주를 찾을 수 없습니다.");
+    PURCHASE_ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "구매 발주를 찾을 수 없습니다."),
+    PURCHASE_ORDER_NUMBER_CONFLICT(HttpStatus.CONFLICT, "다른 발주와 발주번호가 겹쳤습니다. 다시 시도해 주세요.");
 
     // 필드
     private final HttpStatus status;
