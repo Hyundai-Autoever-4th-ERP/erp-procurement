@@ -1,5 +1,7 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.common.error.BusinessException;
+import erp.procurement.common.error.ErrorCode;
 import erp.procurement.vendor.Vendor;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -85,6 +87,48 @@ public class PurchaseOrder {
     @OneToMany(mappedBy = "purchaseOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("lineNo ASC")
     private List<PurchaseOrderLine> lines = new ArrayList<>();
+
+    // 생성 메서드만 열어 두고 생성자는 private로 막기
+    private PurchaseOrder(String poNumber, Vendor vendor, String targetWarehouseCode, LocalDate expectedArrival,
+                          String note, String createdBy, String createdByName, LocalDateTime createdAt) {
+        this.poNumber = poNumber;
+        this.vendor = vendor;
+        this.targetWarehouseCode = targetWarehouseCode;
+        this.expectedArrival = expectedArrival;
+        this.note = note;
+        this.createdBy = createdBy;
+        this.createdByName = createdByName;
+        this.createdAt = createdAt;
+        this.status = PurchaseOrderStatus.DRAFT;
+        this.totalAmount = BigDecimal.ZERO;
+    }
+
+    // 발주 작성: 항상 DRAFT로 시작하고, 품목은 적은 순서대로 라인 번호 1, 2, 3...을 받는다
+    public static PurchaseOrder draft(String poNumber, Vendor vendor, String targetWarehouseCode,
+                                      LocalDate expectedArrival, String note,
+                                      String createdBy, String createdByName, LocalDateTime createdAt,
+                                      List<DraftLine> draftLines) {
+        // 품목이 하나도 없는 발주는 만들 수 없다
+        if (draftLines == null || draftLines.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        // 같은 부품은 한 줄로만 적는다 (수량을 합쳐서)
+        long distinctSkus = draftLines.stream().map(DraftLine::sku).distinct().count();
+        if (distinctSkus != draftLines.size()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        PurchaseOrder purchaseOrder = new PurchaseOrder(poNumber, vendor, targetWarehouseCode,
+                expectedArrival, note, createdBy, createdByName, createdAt);
+        for (DraftLine draftLine : draftLines) {
+            purchaseOrder.lines.add(PurchaseOrderLine.create(purchaseOrder, purchaseOrder.lines.size() + 1, draftLine));
+        }
+        // 총액 = 라인 금액(스냅샷 단가 × 수량)의 합
+        purchaseOrder.totalAmount = purchaseOrder.lines.stream()
+                .map(PurchaseOrderLine::getLineAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return purchaseOrder;
+    }
 
     // 품목 목록은 읽기만 가능 (밖에서 add·remove로 바꾸지 못하게)
     public List<PurchaseOrderLine> getLines() {

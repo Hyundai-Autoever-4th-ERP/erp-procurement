@@ -1,5 +1,7 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.common.error.BusinessException;
+import erp.procurement.common.error.ErrorCode;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -44,4 +46,33 @@ public class PurchaseOrderLine {
 
     @Column(nullable = false)
     private int receivedQuantity;
+
+    // 생성 메서드만 열어 두고 생성자는 private로 막기
+    private PurchaseOrderLine(PurchaseOrder purchaseOrder, int lineNo, String sku,
+                              String nameSnapshot, BigDecimal unitPriceSnapshot, int quantity) {
+        this.purchaseOrder = purchaseOrder;
+        this.lineNo = lineNo;
+        this.sku = sku;
+        this.nameSnapshot = nameSnapshot;
+        this.unitPriceSnapshot = unitPriceSnapshot;
+        this.quantity = quantity;
+        this.receivedQuantity = 0;
+    }
+
+    // 발주 작성 시 PurchaseOrder.draft()에서만 호출한다 (같은 패키지 안에서만 사용)
+    static PurchaseOrderLine create(PurchaseOrder purchaseOrder, int lineNo, DraftLine draftLine) {
+        // 수량은 1 이상, 단가는 0 이상 (DB CHECK 제약과 같은 규칙)
+        if (draftLine.quantity() < 1
+                || draftLine.unitPrice() == null
+                || draftLine.unitPrice().signum() < 0) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        return new PurchaseOrderLine(purchaseOrder, lineNo, draftLine.sku(),
+                draftLine.name(), draftLine.unitPrice(), draftLine.quantity());
+    }
+
+    // 라인 금액 = 스냅샷 단가 × 수량
+    public BigDecimal getLineAmount() {
+        return unitPriceSnapshot.multiply(BigDecimal.valueOf(quantity));
+    }
 }
