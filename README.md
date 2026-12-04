@@ -43,6 +43,30 @@ IntelliJ에서는 프로젝트 SDK와 Gradle JVM을 25로 설정하고 `Procurem
 - 성공하면 `data`에 결과가 담기고, 실패하면 `error`에 에러 코드와 한글 메시지가 담깁니다.
 - 프론트는 HTTP 상태 코드와 `error.code`로 분기합니다. 에러 코드 목록은 `ErrorCode`에 있습니다.
 
+## 인증·인가
+
+토큰의 서명·만료 검증은 API Gateway가 한 번 합니다. 이 서비스는 Gateway가 넘겨준 액세스 토큰(`Authorization: Bearer ...`)의 클레임만 읽어 역할을 검사합니다.
+
+| 응답 | 경우 |
+| --- | --- |
+| 401 `UNAUTHORIZED` | 토큰이 없음, 토큰 형식 오류, 리프레시 토큰, 사번·역할 클레임 없음 |
+| 403 `FORBIDDEN` | 허용되지 않은 역할 (지점 역할은 구매 API 전체, HQ_STAFF는 공급사 등록·수정) |
+
+- 허용 역할은 API 인터페이스 메서드의 `@RequireRoles`에 적습니다.
+- 컨트롤러에서 로그인 사용자는 `@CurrentUser AuthUser`로 받습니다.
+- 헬스 체크(`/actuator`)와 Swagger 문서는 토큰 없이 접근할 수 있습니다.
+
+### 로컬에서 토큰 만들기
+
+로컬에서 이 서비스로 직접 요청할 때는 Gateway를 거치지 않으므로 서명 없는 토큰으로 확인할 수 있습니다. Swagger UI의 **Authorize**에 출력된 값을 넣습니다.
+
+```sh
+payload=$(printf '%s' '{"sub":"HQ001","name":"김영희","role":"HQ_MANAGER","tenancyType":"HQ","tenancyCode":"HQ","tokenType":"ACCESS"}' | base64 | tr '+/' '-_' | tr -d '=\n')
+echo "local.$payload.local"
+```
+
+`role`을 `HQ_STAFF`, `BRANCH_STAFF` 등으로 바꿔 역할별 동작을 확인합니다. 이 방식이 통하므로 서비스 포트는 외부에 열지 않고 Gateway를 거쳐서만 접근해야 합니다.
+
 ## 로컬 DB 접속
 
 | 접속 항목 | 값 |

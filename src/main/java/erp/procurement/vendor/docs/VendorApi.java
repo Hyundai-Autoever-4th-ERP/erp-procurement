@@ -1,5 +1,7 @@
 package erp.procurement.vendor.docs;
 
+import erp.procurement.common.auth.RequireRoles;
+import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.common.response.PageResponse;
 import erp.procurement.vendor.dto.request.VendorCreateRequest;
@@ -19,13 +21,7 @@ import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.*;
 
 // 공급사 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
 @Tag(name = "공급사", description = "공급사 조회·등록·수정 API")
@@ -35,7 +31,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 목록 조회", description = """
             공급사 목록을 페이지 단위로 조회합니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
             - `active`를 생략하면 활성·비활성 공급사를 모두 조회합니다.
@@ -55,6 +51,7 @@ public interface VendorApi {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVALID_REQUEST)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @GetMapping
     ApiResult<PageResponse<VendorSummaryResponse>> getVendors(
             @Parameter(description = "거래 가능 여부 (true: 활성만, false: 비활성만, 생략: 전체)")
@@ -66,7 +63,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 상세 조회", description = """
             공급사 코드로 한 공급사의 상세 정보를 조회합니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
             - 거래 중단(비활성) 공급사도 조회됩니다.
@@ -78,6 +75,7 @@ public interface VendorApi {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = VENDOR_NOT_FOUND)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @GetMapping("/{code}")
     ApiResult<VendorDetailResponse> getVendor(
             @Parameter(description = "공급사 코드", example = "VD-001")
@@ -86,7 +84,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 등록", description = """
             새 공급사를 등록합니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER
+            **허용 역할**: ADMIN, HQ_MANAGER
 
             **동작 규칙**
             - 공급사 코드는 대문자 `VD-` + 숫자 3자리입니다. (예: `VD-007`)
@@ -113,6 +111,7 @@ public interface VendorApi {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = VENDOR_CODE_DUPLICATED)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER})
     @PostMapping
     ResponseEntity<ApiResult<VendorDetailResponse>> createVendor(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -124,7 +123,7 @@ public interface VendorApi {
     @Operation(summary = "공급사 수정·거래 중단·거래 재개", description = """
             공급사 정보를 수정하거나 거래 가능 여부를 바꿉니다.
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER
+            **허용 역할**: ADMIN, HQ_MANAGER
 
             **동작 규칙**
             - **보낸 필드만 바뀝니다.** 생략하거나 `null`이면 기존 값이 유지됩니다.
@@ -156,6 +155,7 @@ public interface VendorApi {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = CONCURRENT_MODIFICATION)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER})
     @PatchMapping("/{code}")
     ApiResult<VendorDetailResponse> updateVendor(
             @Parameter(description = "수정할 공급사 코드", example = "VD-001")

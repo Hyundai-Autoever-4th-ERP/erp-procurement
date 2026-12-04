@@ -1,5 +1,7 @@
 package erp.procurement.purchaseorder.docs;
 
+import erp.procurement.common.auth.RequireRoles;
+import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
@@ -30,7 +32,7 @@ public interface PurchaseOrderApi {
     @Operation(summary = "구매 발주 목록 조회", description = """
             구매 발주 목록을 페이지 단위로 조회합니다. (화면 PO-01 표와 상태 탭)
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
             - 모든 검색 조건은 선택입니다. 여러 개를 보내면 모두 만족하는 발주만 조회합니다.
@@ -58,6 +60,7 @@ public interface PurchaseOrderApi {
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVALID_REQUEST)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @GetMapping
     ApiResult<PurchaseOrderListResponse> getPurchaseOrders(
             @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
@@ -77,7 +80,7 @@ public interface PurchaseOrderApi {
     @Operation(summary = "구매 발주 KPI 요약", description = """
             구매 발주 현황 숫자 4개를 조회합니다. (화면 PO-01 상단 KPI 카드)
 
-            **허용 역할 (인증 적용 후)**: ADMIN, HQ_MANAGER, HQ_STAFF
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
             - 목록 조회의 검색 조건과 상관없는 **전체 현황**입니다. 파라미터를 받지 않습니다.
@@ -90,6 +93,7 @@ public interface PurchaseOrderApi {
     @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = KPI_RESPONSE)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @GetMapping("/summary")
     ApiResult<PurchaseOrderKpiResponse> getKpi();
 
