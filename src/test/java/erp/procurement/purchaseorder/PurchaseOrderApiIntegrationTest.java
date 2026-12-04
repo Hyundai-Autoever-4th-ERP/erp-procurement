@@ -225,6 +225,53 @@ class PurchaseOrderApiIntegrationTest {
                 .andExpect(jsonPath("$.data.delayed").value(delayed + 1));
     }
 
+    @Test
+    @DisplayName("상세 조회하면 헤더와 품목을 라인 번호 순으로 반환한다")
+    void detail_returnsHeaderAndLines() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(get(URL + "/PO-TEST-0002"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.poNumber").value("PO-TEST-0002"))
+                .andExpect(jsonPath("$.data.vendorCode").value(VENDOR_CODE))
+                .andExpect(jsonPath("$.data.vendorName").value("테스트공급사"))
+                .andExpect(jsonPath("$.data.targetWarehouseCode").value("WH-HQ-001"))
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.totalAmount").value(5000.0))
+                .andExpect(jsonPath("$.data.createdBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.createdByName").value("박철수"))
+                .andExpect(jsonPath("$.data.lines.length()").value(2))
+                .andExpect(jsonPath("$.data.lines[0].lineNo").value(1))
+                .andExpect(jsonPath("$.data.lines[0].sku").value("OIL-FLT-001"))
+                .andExpect(jsonPath("$.data.lines[0].name").value("오일필터"))
+                .andExpect(jsonPath("$.data.lines[0].unitPrice").value(1000.0))
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(3))
+                .andExpect(jsonPath("$.data.lines[0].receivedQuantity").value(0))
+                .andExpect(jsonPath("$.data.lines[0].lineAmount").value(3000.0))
+                .andExpect(jsonPath("$.data.lines[1].lineNo").value(2))
+                .andExpect(jsonPath("$.data.lines[1].lineAmount").value(2000.0));
+    }
+
+    @Test
+    @DisplayName("품목이 없는 발주는 빈 품목 목록을 반환한다")
+    void detail_noLines() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(get(URL + "/PO-TEST-0001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.lines").isEmpty());
+    }
+
+    @Test
+    @DisplayName("없는 발주번호면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
+    void detail_notFound() throws Exception {
+        mockMvc.perform(get(URL + "/PO-NONE-9999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
+    }
+
     private void givenOrders() {
         jdbcTemplate.update("insert into vendors (code, name, active) values (?, ?, true)",
                 VENDOR_CODE, "테스트공급사");

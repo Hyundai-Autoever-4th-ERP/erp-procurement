@@ -78,7 +78,8 @@ class AuthorizationIntegrationTest {
             "BRANCH_MANAGER, /api/v1/vendors",
             "BRANCH_STAFF, /api/v1/vendors/VD-001",
             "BRANCH_MANAGER, /api/v1/purchase-orders",
-            "BRANCH_STAFF, /api/v1/purchase-orders/summary"
+            "BRANCH_STAFF, /api/v1/purchase-orders/summary",
+            "BRANCH_MANAGER, /api/v1/purchase-orders/PO-2026-0001"
     })
     @DisplayName("지점 역할은 구매 API를 사용할 수 없다")
     void branchRoles_forbidden(String role, String url) throws Exception {

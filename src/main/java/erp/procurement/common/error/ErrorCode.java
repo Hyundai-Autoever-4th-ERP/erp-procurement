@@ -25,7 +25,10 @@ public enum ErrorCode {
 
     // 공급사
     VENDOR_NOT_FOUND(HttpStatus.NOT_FOUND, "공급사를 찾을 수 없습니다."),
-    VENDOR_CODE_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 공급사 코드입니다.");
+    VENDOR_CODE_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 공급사 코드입니다."),
+
+    // 구매 발주
+    PURCHASE_ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "구매 발주를 찾을 수 없습니다.");
 
     // 필드
     private final HttpStatus status;

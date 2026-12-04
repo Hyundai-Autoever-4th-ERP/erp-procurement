@@ -3,6 +3,7 @@ package erp.procurement.purchaseorder;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.docs.PurchaseOrderApi;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import lombok.RequiredArgsConstructor;
@@ -33,5 +34,11 @@ public class PurchaseOrderController implements PurchaseOrderApi {
     @Override
     public ApiResult<PurchaseOrderKpiResponse> getKpi() {
         return ApiResult.success(purchaseOrderService.getKpi());
+    }
+
+    // 상세 조회 (PO-03)
+    @Override
+    public ApiResult<PurchaseOrderDetailResponse> getPurchaseOrder(String poNumber) {
+        return ApiResult.success(purchaseOrderService.getPurchaseOrder(poNumber));
     }
 }

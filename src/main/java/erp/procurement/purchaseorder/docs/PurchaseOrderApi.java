@@ -4,6 +4,7 @@ import erp.procurement.common.auth.RequireRoles;
 import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,13 +20,14 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.time.LocalDate;
 
 // 구매 발주 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
-@Tag(name = "구매 발주", description = "구매 발주(PO) 목록·KPI 조회 API")
+@Tag(name = "구매 발주", description = "구매 발주(PO) 목록·KPI·상세 조회 API")
 @RequestMapping("/api/v1/purchase-orders")
 public interface PurchaseOrderApi {
 
@@ -97,6 +99,29 @@ public interface PurchaseOrderApi {
     @GetMapping("/summary")
     ApiResult<PurchaseOrderKpiResponse> getKpi();
 
+    @Operation(summary = "구매 발주 상세 조회", description = """
+            발주번호로 한 발주의 헤더와 품목 목록을 조회합니다. (화면 PO-03)
+
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - 품목은 라인 번호 순서입니다.
+            - 품목의 부품명·단가는 **작성 시점** 값입니다. 이후 부품 마스터의 이름·단가가 바뀌어도 그대로입니다.
+            - 확정·입고·취소 정보는 해당 단계 전이면 `null`입니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = DETAIL_RESPONSE)))
+    @ApiResponse(responseCode = "404", description = "해당 발주번호의 발주가 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = PURCHASE_ORDER_NOT_FOUND)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @GetMapping("/{poNumber}")
+    ApiResult<PurchaseOrderDetailResponse> getPurchaseOrder(
+            @Parameter(description = "발주번호", example = "PO-2026-0003")
+            @PathVariable("poNumber") String poNumber);
+
     // 정상 응답 예시
     String LIST_RESPONSE = """
             {
@@ -159,6 +184,50 @@ public interface PurchaseOrderApi {
               "error": null
             }""";
 
+    String DETAIL_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0003",
+                "vendorCode": "VD-002",
+                "vendorName": "만도오토",
+                "targetWarehouseCode": "WH-HQ-001",
+                "status": "CONFIRMED",
+                "expectedArrival": "2026-11-30",
+                "totalAmount": 150000.00,
+                "note": "긴급 보충",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-11-19T09:30:00",
+                "confirmedBy": "HQ001",
+                "confirmedAt": "2026-11-19T14:00:00",
+                "receivedBy": null,
+                "receivedAt": null,
+                "cancelledAt": null,
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "OIL-FLT-001",
+                    "name": "오일필터",
+                    "unitPrice": 12000.00,
+                    "quantity": 10,
+                    "receivedQuantity": 0,
+                    "lineAmount": 120000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "AIR-FLT-002",
+                    "name": "에어필터",
+                    "unitPrice": 15000.00,
+                    "quantity": 2,
+                    "receivedQuantity": 0,
+                    "lineAmount": 30000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
     // 오류 응답 예시
     String INVALID_REQUEST = """
             {
@@ -167,6 +236,16 @@ public interface PurchaseOrderApi {
               "error": {
                 "code": "INVALID_REQUEST",
                 "message": "요청 값이 올바르지 않습니다."
+              }
+            }""";
+
+    String PURCHASE_ORDER_NOT_FOUND = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "PURCHASE_ORDER_NOT_FOUND",
+                "message": "구매 발주를 찾을 수 없습니다."
               }
             }""";
 }
