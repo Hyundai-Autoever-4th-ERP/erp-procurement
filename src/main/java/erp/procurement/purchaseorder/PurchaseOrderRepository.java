@@ -43,9 +43,15 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     @EntityGraph(attributePaths = {"vendor", "lines"})
     Optional<PurchaseOrder> findDetailByPoNumber(String poNumber);
 
-    // 해당 연도 발주번호 중 가장 큰 값 (prefix 예: "PO-2026-%", 없으면 빈 값)
-    @Query("select max(po.poNumber) from PurchaseOrder po where po.poNumber like :prefix")
-    Optional<String> findMaxPoNumber(@Param("prefix") String prefix);
+    // 해당 연도 발주번호 순번 중 가장 큰 값 (예: PO-2026-0007 → 7, 없으면 빈 값)
+    // 문자열로 비교하면 "9999"가 "10000"보다 크게 잡히므로 뒤쪽 순번을 숫자로 바꿔 비교한다
+    @Query("""
+            select max(cast(substring(po.poNumber, :sequenceStart) as Integer))
+            from PurchaseOrder po
+            where po.poNumber like :prefix
+            """)
+    Optional<Integer> findMaxPoSequence(@Param("prefix") String prefix,
+                                        @Param("sequenceStart") int sequenceStart);
 
     // 목록 검색: 공급사를 조인하고 품목 수는 서브쿼리로 세서, 한 번의 쿼리로 목록 DTO를 만든다
     @Query(value = """

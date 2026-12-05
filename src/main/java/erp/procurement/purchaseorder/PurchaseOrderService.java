@@ -56,7 +56,7 @@ public class PurchaseOrderService {
     // 업무 기준 시간대 (지연 판단의 "오늘")
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
 
-    // 발주번호 형식 (PO-연도-4자리 순번, 예: PO-2026-0001)
+    // 발주번호 형식 (PO-연도-순번, 순번은 최소 4자리로 앞을 0으로 채움. 예: PO-2026-0001, PO-2026-10000)
     private static final String PO_NUMBER_FORMAT = "PO-%d-%04d";
 
     // 생성자 주입
@@ -203,11 +203,11 @@ public class PurchaseOrderService {
     }
 
     // 올해 발주번호 중 가장 큰 순번 + 1 (올해 첫 발주면 0001)
+    // 순번은 "PO-2026-" 다음 글자부터라서 시작 위치는 접두어 길이 + 1 (substring은 1부터 센다)
     private String nextPoNumber(int year) {
         String prefix = "PO-" + year + "-";
-        int next = purchaseOrderRepository.findMaxPoNumber(prefix + "%")
-                .map(max -> Integer.parseInt(max.substring(prefix.length())) + 1)
-                .orElse(1);
+        int next = purchaseOrderRepository.findMaxPoSequence(prefix + "%", prefix.length() + 1)
+                .orElse(0) + 1;
         return String.format(PO_NUMBER_FORMAT, year, next);
     }
 }

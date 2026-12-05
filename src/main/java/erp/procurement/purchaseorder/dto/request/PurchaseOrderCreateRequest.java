@@ -23,8 +23,9 @@ public record PurchaseOrderCreateRequest(
         @Schema(description = "비고 (500자 이하)", example = "긴급 보충", nullable = true)
         @Size(max = 500)
         String note,
+        // 품목 하나하나도 null이면 안 된다 (@Valid는 null 항목을 건너뛰고 검사하지 않는다)
         @Schema(description = "품목 목록 (1~100개, 같은 SKU는 한 줄로)")
         @NotNull @Size(min = 1, max = 100)
-        List<@Valid PurchaseOrderLineRequest> lines
+        List<@NotNull @Valid PurchaseOrderLineRequest> lines
 ) {
 }
