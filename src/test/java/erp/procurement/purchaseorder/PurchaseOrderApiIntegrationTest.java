@@ -6,10 +6,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -20,9 +23,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -225,6 +232,196 @@ class PurchaseOrderApiIntegrationTest {
                 .andExpect(jsonPath("$.data.delayed").value(delayed + 1));
     }
 
+    @Test
+    @DisplayName("상세 조회하면 헤더와 품목을 라인 번호 순으로 반환한다")
+    void detail_returnsHeaderAndLines() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(get(URL + "/PO-TEST-0002"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.poNumber").value("PO-TEST-0002"))
+                .andExpect(jsonPath("$.data.vendorCode").value(VENDOR_CODE))
+                .andExpect(jsonPath("$.data.vendorName").value("테스트공급사"))
+                .andExpect(jsonPath("$.data.targetWarehouseCode").value("WH-HQ-001"))
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.totalAmount").value(5000.0))
+                .andExpect(jsonPath("$.data.createdBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.createdByName").value("박철수"))
+                .andExpect(jsonPath("$.data.lines.length()").value(2))
+                .andExpect(jsonPath("$.data.lines[0].lineNo").value(1))
+                .andExpect(jsonPath("$.data.lines[0].sku").value("OIL-FLT-001"))
+                .andExpect(jsonPath("$.data.lines[0].name").value("오일필터"))
+                .andExpect(jsonPath("$.data.lines[0].unitPrice").value(1000.0))
+                .andExpect(jsonPath("$.data.lines[0].quantity").value(3))
+                .andExpect(jsonPath("$.data.lines[0].receivedQuantity").value(0))
+                .andExpect(jsonPath("$.data.lines[0].lineAmount").value(3000.0))
+                .andExpect(jsonPath("$.data.lines[1].lineNo").value(2))
+                .andExpect(jsonPath("$.data.lines[1].lineAmount").value(2000.0));
+    }
+
+    @Test
+    @DisplayName("품목이 없는 발주는 빈 품목 목록을 반환한다")
+    void detail_noLines() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(get(URL + "/PO-TEST-0001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.lines").isEmpty());
+    }
+
+    @Test
+    @DisplayName("없는 발주번호면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
+    void detail_notFound() throws Exception {
+        mockMvc.perform(get(URL + "/PO-NONE-9999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("발주를 작성하면 201과 Location, 작성 시점 부품명·단가로 계산한 상세를 반환한다")
+    void create_success() throws Exception {
+        givenVendor("VD-902", true);
+
+        String body = mockMvc.perform(post(URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("VD-902", today.plusDays(7), """
+                                [{"sku": "OIL-FLT-001", "quantity": 10}, {"sku": "BRK-PAD-FR-001", "quantity": 2}]
+                                """)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location",
+                        matchesPattern("/api/v1/purchase-orders/PO-" + today.getYear() + "-\\d{4,}")))
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.vendorCode").value("VD-902"))
+                .andExpect(jsonPath("$.data.targetWarehouseCode").value("WH-HQ-001"))
+                .andExpect(jsonPath("$.data.createdBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.createdByName").value("박철수"))
+                .andExpect(jsonPath("$.data.lines[0].lineNo").value(1))
+                .andExpect(jsonPath("$.data.lines[0].name").value("오일필터"))
+                .andExpect(jsonPath("$.data.lines[0].unitPrice").value(3200.0))
+                .andExpect(jsonPath("$.data.lines[0].lineAmount").value(32000.0))
+                .andExpect(jsonPath("$.data.lines[1].lineNo").value(2))
+                .andExpect(jsonPath("$.data.lines[1].lineAmount").value(77000.0))
+                .andExpect(jsonPath("$.data.totalAmount").value(109000.0))
+                .andReturn().getResponse().getContentAsString();
+
+        String poNumber = JsonPath.read(body, "$.data.poNumber");
+        mockMvc.perform(get(URL + "/" + poNumber))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.lines.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("발주번호는 올해 마지막 번호 다음 순번이다")
+    void create_nextPoNumber() throws Exception {
+        givenVendor("VD-902", true);
+        String body = createBody("VD-902", today.plusDays(7), oneLine("OIL-FLT-001"));
+
+        int first = poSequence(createAndReadPoNumber(body));
+        int second = poSequence(createAndReadPoNumber(body));
+
+        assertThat(second).isEqualTo(first + 1);
+    }
+
+    @Test
+    @DisplayName("발주번호 순번은 숫자로 비교해서 9999와 10000이 있으면 10001을 발급한다")
+    void create_nextPoNumberComparesNumerically() throws Exception {
+        givenVendor(VENDOR_CODE, true);
+        String prefix = "PO-" + today.getYear() + "-";
+        insertOrder(prefix + "9999", "DRAFT", "1000", today.plusDays(1), today.atTime(9, 0));
+        insertOrder(prefix + "10000", "DRAFT", "1000", today.plusDays(1), today.atTime(9, 0));
+
+        String poNumber = createAndReadPoNumber(createBody(VENDOR_CODE, today.plusDays(7), oneLine("OIL-FLT-001")));
+
+        assertThat(poNumber).isEqualTo(prefix + "10001");
+    }
+
+    @Test
+    @DisplayName("없는 공급사면 404와 VENDOR_NOT_FOUND를 반환한다")
+    void create_vendorNotFound() throws Exception {
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("VD-999", today.plusDays(7), oneLine("OIL-FLT-001"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("VENDOR_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("거래 중단 공급사면 409와 VENDOR_INACTIVE를 반환한다")
+    void create_vendorInactive() throws Exception {
+        givenVendor("VD-903", false);
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("VD-903", today.plusDays(7), oneLine("OIL-FLT-001"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("VENDOR_INACTIVE"));
+    }
+
+    @Test
+    @DisplayName("없는 부품이면 404와 ITEM_NOT_FOUND를 반환한다")
+    void create_itemNotFound() throws Exception {
+        givenVendor("VD-902", true);
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("VD-902", today.plusDays(7), oneLine("NO-SUCH-SKU"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("ITEM_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("거래 중단 부품이면 409와 ITEM_INACTIVE를 반환한다")
+    void create_itemInactive() throws Exception {
+        givenVendor("VD-902", true);
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("VD-902", today.plusDays(7), oneLine("WPR-BLD-22"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("ITEM_INACTIVE"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidCreateRequests")
+    @DisplayName("잘못된 작성 요청이면 400과 INVALID_REQUEST를 반환한다")
+    void create_invalidRequest(String description, String body) throws Exception {
+        givenVendor("VD-902", true);
+
+        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+
+    static Stream<Arguments> invalidCreateRequests() {
+        LocalDate nextWeek = LocalDate.now(BUSINESS_ZONE).plusDays(7);
+        return Stream.of(
+                Arguments.of("공급사 코드 없음", """
+                        {"targetWarehouseCode": "WH-HQ-001", "expectedArrival": "%s", "lines": [{"sku": "OIL-FLT-001", "quantity": 1}]}
+                        """.formatted(nextWeek)),
+                Arguments.of("입고 창고 없음", """
+                        {"vendorCode": "VD-902", "expectedArrival": "%s", "lines": [{"sku": "OIL-FLT-001", "quantity": 1}]}
+                        """.formatted(nextWeek)),
+                Arguments.of("도착 예정일 없음", """
+                        {"vendorCode": "VD-902", "targetWarehouseCode": "WH-HQ-001", "lines": [{"sku": "OIL-FLT-001", "quantity": 1}]}
+                        """),
+                Arguments.of("품목 없음", createBody("VD-902", nextWeek, "[]")),
+                Arguments.of("품목에 null", createBody("VD-902", nextWeek, "[null]")),
+                Arguments.of("수량 0", createBody("VD-902", nextWeek, """
+                        [{"sku": "OIL-FLT-001", "quantity": 0}]""")),
+                Arguments.of("수량 없음", createBody("VD-902", nextWeek, """
+                        [{"sku": "OIL-FLT-001"}]""")),
+                Arguments.of("SKU 공백", createBody("VD-902", nextWeek, """
+                        [{"sku": " ", "quantity": 1}]""")),
+                Arguments.of("같은 SKU 두 줄", createBody("VD-902", nextWeek, """
+                        [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]""")),
+                Arguments.of("도착 예정일이 어제", createBody("VD-902",
+                        LocalDate.now(BUSINESS_ZONE).minusDays(1), oneLine("OIL-FLT-001"))),
+                Arguments.of("비고 501자", """
+                        {"vendorCode": "VD-902", "targetWarehouseCode": "WH-HQ-001", "expectedArrival": "%s", "note": "%s", "lines": [{"sku": "OIL-FLT-001", "quantity": 1}]}
+                        """.formatted(nextWeek, "가".repeat(501))),
+                Arguments.of("JSON 형식 오류", "{")
+        );
+    }
+
     private void givenOrders() {
         jdbcTemplate.update("insert into vendors (code, name, active) values (?, ?, true)",
                 VENDOR_CODE, "테스트공급사");
@@ -237,6 +434,11 @@ class PurchaseOrderApiIntegrationTest {
 
         insertLine("PO-TEST-0002", 1, "OIL-FLT-001", "오일필터", "1000", 3);
         insertLine("PO-TEST-0002", 2, "AIR-FLT-002", "에어필터", "2000", 1);
+    }
+
+    private void givenVendor(String code, boolean active) {
+        jdbcTemplate.update("insert into vendors (code, name, active) values (?, ?, ?)",
+                code, "작성테스트공급사", active);
     }
 
     private void insertOrder(String poNumber, String status, String totalAmount,
@@ -264,5 +466,27 @@ class PurchaseOrderApiIntegrationTest {
     private long readLong(String url, String path) throws Exception {
         String body = mockMvc.perform(get(url)).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, path)).longValue();
+    }
+
+    private static String createBody(String vendorCode, LocalDate expectedArrival, String lines) {
+        return """
+                {"vendorCode": "%s", "targetWarehouseCode": "WH-HQ-001", "expectedArrival": "%s", "note": "긴급 보충", "lines": %s}
+                """.formatted(vendorCode, expectedArrival, lines);
+    }
+
+    private static String oneLine(String sku) {
+        return """
+                [{"sku": "%s", "quantity": 1}]""".formatted(sku);
+    }
+
+    private String createAndReadPoNumber(String body) throws Exception {
+        String response = mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(response, "$.data.poNumber");
+    }
+
+    private int poSequence(String poNumber) {
+        return Integer.parseInt(poNumber.substring(poNumber.lastIndexOf('-') + 1));
     }
 }

@@ -1,31 +1,41 @@
 package erp.procurement.purchaseorder.docs;
 
+import erp.procurement.common.auth.AuthUser;
+import erp.procurement.common.auth.CurrentUser;
 import erp.procurement.common.auth.RequireRoles;
 import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
+import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.time.LocalDate;
 
 // 구매 발주 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
-@Tag(name = "구매 발주", description = "구매 발주(PO) 목록·KPI 조회 API")
+@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회 API")
 @RequestMapping("/api/v1/purchase-orders")
 public interface PurchaseOrderApi {
 
@@ -97,6 +107,96 @@ public interface PurchaseOrderApi {
     @GetMapping("/summary")
     ApiResult<PurchaseOrderKpiResponse> getKpi();
 
+    @Operation(summary = "구매 발주 상세 조회", description = """
+            발주번호로 한 발주의 헤더와 품목 목록을 조회합니다. (화면 PO-03)
+
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - 품목은 라인 번호 순서입니다.
+            - 품목의 부품명·단가는 **작성 시점** 값입니다. 이후 부품 마스터의 이름·단가가 바뀌어도 그대로입니다.
+            - 확정·입고·취소 정보는 해당 단계 전이면 `null`입니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = DETAIL_RESPONSE)))
+    @ApiResponse(responseCode = "404", description = "해당 발주번호의 발주가 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = PURCHASE_ORDER_NOT_FOUND)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @GetMapping("/{poNumber}")
+    ApiResult<PurchaseOrderDetailResponse> getPurchaseOrder(
+            @Parameter(description = "발주번호", example = "PO-2026-0003")
+            @PathVariable("poNumber") String poNumber);
+
+    @Operation(summary = "구매 발주 작성", description = """
+            새 구매 발주를 작성 중(`DRAFT`) 상태로 만듭니다. (화면 PO-02)
+
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - 품목은 SKU와 수량만 보냅니다. 부품명·단가는 서버가 부품 정보에서 **지금 값**을 가져와 저장합니다. 이후 부품 단가가 바뀌어도 이 발주는 그대로입니다.
+            - 품목은 1~100개, 수량은 1 이상, 같은 SKU는 한 줄로 합쳐서 보냅니다.
+            - 도착 예정일은 오늘(한국 시간) 이후여야 합니다.
+            - 발주번호는 `PO-{연도}-{4자리 순번}`으로 자동 부여됩니다.
+            - 작성자는 로그인 사용자입니다.
+            - 성공하면 `Location` 헤더에 새 발주의 주소가 담깁니다.
+            """)
+    @ApiResponse(responseCode = "201", description = "작성 성공 (작성된 발주 상세 반환)", useReturnTypeSchema = true,
+            headers = @Header(name = "Location", description = "새 발주 주소 (예: /api/v1/purchase-orders/PO-2026-0007)",
+                    schema = @Schema(type = "string")),
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = CREATE_RESPONSE)))
+    @ApiResponse(responseCode = "400", description = """
+            요청 값 오류
+            - 필수값 누락 (`vendorCode`, `targetWarehouseCode`, `expectedArrival`, `lines`, 품목의 `sku`·`quantity`)
+            - 품목 0개 또는 100개 초과, 수량 1 미만
+            - 같은 SKU가 두 줄
+            - 도착 예정일이 오늘보다 이전
+            - 비고 500자 초과, JSON 형식 오류
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = INVALID_REQUEST)))
+    @ApiResponse(responseCode = "404", description = "공급사 또는 부품이 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "공급사 없음", value = VENDOR_NOT_FOUND),
+                            @ExampleObject(name = "부품 없음", value = ITEM_NOT_FOUND)
+                    }))
+    @ApiResponse(responseCode = "409", description = "거래 중단된 공급사·부품, 또는 동시 작성으로 발주번호가 겹침 (다시 요청)",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "거래 중단 공급사", value = VENDOR_INACTIVE),
+                            @ExampleObject(name = "거래 중단 부품", value = ITEM_INACTIVE),
+                            @ExampleObject(name = "발주번호 충돌", value = PURCHASE_ORDER_NUMBER_CONFLICT)
+                    }))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @PostMapping
+    ResponseEntity<ApiResult<PurchaseOrderDetailResponse>> createPurchaseOrder(
+            @Parameter(hidden = true) @CurrentUser AuthUser user,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderCreateRequest.class),
+                            examples = @ExampleObject(value = CREATE_REQUEST)))
+            @Valid @RequestBody PurchaseOrderCreateRequest request);
+
+    // 요청 예시
+    String CREATE_REQUEST = """
+            {
+              "vendorCode": "VD-001",
+              "targetWarehouseCode": "WH-HQ-001",
+              "expectedArrival": "2026-12-11",
+              "note": "긴급 보충",
+              "lines": [
+                { "sku": "OIL-FLT-001", "quantity": 10 },
+                { "sku": "BRK-PAD-FR-001", "quantity": 2 }
+              ]
+            }""";
+
     // 정상 응답 예시
     String LIST_RESPONSE = """
             {
@@ -159,6 +259,94 @@ public interface PurchaseOrderApi {
               "error": null
             }""";
 
+    String DETAIL_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0003",
+                "vendorCode": "VD-002",
+                "vendorName": "만도오토",
+                "targetWarehouseCode": "WH-HQ-001",
+                "status": "CONFIRMED",
+                "expectedArrival": "2026-11-30",
+                "totalAmount": 150000.00,
+                "note": "긴급 보충",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-11-19T09:30:00",
+                "confirmedBy": "HQ001",
+                "confirmedAt": "2026-11-19T14:00:00",
+                "receivedBy": null,
+                "receivedAt": null,
+                "cancelledAt": null,
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "OIL-FLT-001",
+                    "name": "오일필터",
+                    "unitPrice": 12000.00,
+                    "quantity": 10,
+                    "receivedQuantity": 0,
+                    "lineAmount": 120000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "AIR-FLT-002",
+                    "name": "에어필터",
+                    "unitPrice": 15000.00,
+                    "quantity": 2,
+                    "receivedQuantity": 0,
+                    "lineAmount": 30000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
+    String CREATE_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0007",
+                "vendorCode": "VD-001",
+                "vendorName": "모비스코리아",
+                "targetWarehouseCode": "WH-HQ-001",
+                "status": "DRAFT",
+                "expectedArrival": "2026-12-11",
+                "totalAmount": 109000.00,
+                "note": "긴급 보충",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-12-04T13:00:00",
+                "confirmedBy": null,
+                "confirmedAt": null,
+                "receivedBy": null,
+                "receivedAt": null,
+                "cancelledAt": null,
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "OIL-FLT-001",
+                    "name": "오일필터",
+                    "unitPrice": 3200.00,
+                    "quantity": 10,
+                    "receivedQuantity": 0,
+                    "lineAmount": 32000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "BRK-PAD-FR-001",
+                    "name": "브레이크 패드 (전륜)",
+                    "unitPrice": 38500.00,
+                    "quantity": 2,
+                    "receivedQuantity": 0,
+                    "lineAmount": 77000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
     // 오류 응답 예시
     String INVALID_REQUEST = """
             {
@@ -167,6 +355,66 @@ public interface PurchaseOrderApi {
               "error": {
                 "code": "INVALID_REQUEST",
                 "message": "요청 값이 올바르지 않습니다."
+              }
+            }""";
+
+    String PURCHASE_ORDER_NOT_FOUND = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "PURCHASE_ORDER_NOT_FOUND",
+                "message": "구매 발주를 찾을 수 없습니다."
+              }
+            }""";
+
+    String VENDOR_NOT_FOUND = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "VENDOR_NOT_FOUND",
+                "message": "공급사를 찾을 수 없습니다."
+              }
+            }""";
+
+    String ITEM_NOT_FOUND = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "ITEM_NOT_FOUND",
+                "message": "부품을 찾을 수 없습니다."
+              }
+            }""";
+
+    String VENDOR_INACTIVE = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "VENDOR_INACTIVE",
+                "message": "거래가 중단된 공급사입니다."
+              }
+            }""";
+
+    String ITEM_INACTIVE = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "ITEM_INACTIVE",
+                "message": "거래가 중단된 부품입니다."
+              }
+            }""";
+
+    String PURCHASE_ORDER_NUMBER_CONFLICT = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "PURCHASE_ORDER_NUMBER_CONFLICT",
+                "message": "다른 발주와 발주번호가 겹쳤습니다. 다시 시도해 주세요."
               }
             }""";
 }

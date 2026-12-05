@@ -18,7 +18,9 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.util.Map;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -78,7 +80,8 @@ class AuthorizationIntegrationTest {
             "BRANCH_MANAGER, /api/v1/vendors",
             "BRANCH_STAFF, /api/v1/vendors/VD-001",
             "BRANCH_MANAGER, /api/v1/purchase-orders",
-            "BRANCH_STAFF, /api/v1/purchase-orders/summary"
+            "BRANCH_STAFF, /api/v1/purchase-orders/summary",
+            "BRANCH_MANAGER, /api/v1/purchase-orders/PO-2026-0001"
     })
     @DisplayName("지점 역할은 구매 API를 사용할 수 없다")
     void branchRoles_forbidden(String role, String url) throws Exception {
@@ -124,6 +127,19 @@ class AuthorizationIntegrationTest {
                                 {"code": "VD-950", "name": "권한테스트"}
                                 """))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("지점 역할은 구매 발주를 작성할 수 없다")
+    void branchRole_cannotCreatePurchaseOrder() throws Exception {
+        mockMvc.perform(post("/api/v1/purchase-orders")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("BRANCH_MANAGER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"vendorCode": "VD-001", "targetWarehouseCode": "WH-HQ-001", "expectedArrival": "2099-01-01", "lines": [{"sku": "OIL-FLT-001", "quantity": 1}]}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
     }
 
     @Test
