@@ -3,9 +3,11 @@ package erp.procurement.purchaseorder;
 import erp.procurement.common.error.BusinessException;
 import erp.procurement.common.error.ErrorCode;
 import erp.procurement.vendor.Vendor;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
@@ -19,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PurchaseOrderTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 4, 10, 0);
+    private static final LocalDateTime LATER = LocalDateTime.of(2026, 12, 5, 14, 30);
 
     private final Vendor vendor = Vendor.create("VD-001", "모비스코리아", null, null, null);
 
@@ -114,15 +117,113 @@ class PurchaseOrderTest {
                 new DraftLine("BP-001", "브레이크 패드", new BigDecimal("-1"), 10)));
     }
 
+    @Test
+    @DisplayName("DRAFT 발주를 확정하면 CONFIRMED가 되고 확정자와 확정 시각을 기록한다")
+    void confirm_draft() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        purchaseOrder.confirm("HQ001", LATER);
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CONFIRMED);
+        assertThat(purchaseOrder.getConfirmedBy()).isEqualTo("HQ001");
+        assertThat(purchaseOrder.getConfirmedAt()).isEqualTo(LATER);
+    }
+
+    @Test
+    @DisplayName("이미 확정된 발주를 다시 확정하면 PURCHASE_ORDER_INVALID_STATUS")
+    void confirm_alreadyConfirmed() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+
+        assertError(() -> purchaseOrder.confirm("HQ001", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getConfirmedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("취소된 발주를 확정하면 PURCHASE_ORDER_INVALID_STATUS")
+    void confirm_cancelled() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.cancel("HQ001", NOW, "공급사 단종");
+
+        assertError(() -> purchaseOrder.confirm("HQ001", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("거래 중단된 공급사의 발주를 확정하면 VENDOR_INACTIVE이고 DRAFT로 남는다")
+    void confirm_inactiveVendor() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        vendor.deactivate();
+
+        assertError(() -> purchaseOrder.confirm("HQ001", LATER), ErrorCode.VENDOR_INACTIVE);
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.DRAFT);
+        assertThat(purchaseOrder.getConfirmedBy()).isNull();
+    }
+
+    @Test
+    @DisplayName("DRAFT 발주를 취소하면 CANCELLED가 되고 취소자, 취소 시각, 사유를 기록한다")
+    void cancel_draft() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        purchaseOrder.cancel("HQ001", LATER, "공급사 단종");
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CANCELLED);
+        assertThat(purchaseOrder.getCancelledBy()).isEqualTo("HQ001");
+        assertThat(purchaseOrder.getCancelledAt()).isEqualTo(LATER);
+        assertThat(purchaseOrder.getCancelReason()).isEqualTo("공급사 단종");
+    }
+
+    @Test
+    @DisplayName("확정된 발주도 취소할 수 있고 확정 기록은 남는다")
+    void cancel_confirmed() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ002", NOW);
+
+        purchaseOrder.cancel("HQ001", LATER, "납기 지연");
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CANCELLED);
+        assertThat(purchaseOrder.getConfirmedBy()).isEqualTo("HQ002");
+        assertThat(purchaseOrder.getCancelledBy()).isEqualTo("HQ001");
+    }
+
+    @Test
+    @DisplayName("이미 취소된 발주를 다시 취소하면 PURCHASE_ORDER_INVALID_STATUS")
+    void cancel_alreadyCancelled() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.cancel("HQ001", NOW, "공급사 단종");
+
+        assertError(() -> purchaseOrder.cancel("HQ001", LATER, "중복 요청"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getCancelReason()).isEqualTo("공급사 단종");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    @DisplayName("취소 사유가 없거나 공백이면 INVALID_REQUEST이고 상태는 그대로다")
+    void cancel_blankReason(String reason) {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        assertError(() -> purchaseOrder.cancel("HQ001", LATER, reason), ErrorCode.INVALID_REQUEST);
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.DRAFT);
+    }
+
     private PurchaseOrder draft(List<DraftLine> lines) {
         return PurchaseOrder.draft("PO-2026-0007", vendor, "WH-HQ-001", LocalDate.of(2026, 12, 11),
                 "긴급 보충", "HQ002", "박철수", NOW, lines);
     }
 
+    private PurchaseOrder draftOrder() {
+        return draft(List.of(new DraftLine("BP-001", "브레이크 패드", new BigDecimal("32000"), 10)));
+    }
+
     private void assertInvalid(List<DraftLine> lines) {
-        assertThatThrownBy(() -> draft(lines))
+        assertError(() -> draft(lines), ErrorCode.INVALID_REQUEST);
+    }
+
+    private void assertError(ThrowingCallable action, ErrorCode errorCode) {
+        assertThatThrownBy(action)
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_REQUEST);
+                .isEqualTo(errorCode);
     }
 }

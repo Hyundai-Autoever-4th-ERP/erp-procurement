@@ -34,7 +34,8 @@ public enum ErrorCode {
 
     // 구매 발주
     PURCHASE_ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "구매 발주를 찾을 수 없습니다."),
-    PURCHASE_ORDER_NUMBER_CONFLICT(HttpStatus.CONFLICT, "다른 발주와 발주번호가 겹쳤습니다. 다시 시도해 주세요.");
+    PURCHASE_ORDER_NUMBER_CONFLICT(HttpStatus.CONFLICT, "다른 발주와 발주번호가 겹쳤습니다. 다시 시도해 주세요."),
+    PURCHASE_ORDER_INVALID_STATUS(HttpStatus.CONFLICT, "현재 발주 상태에서는 할 수 없는 작업입니다.");
 
     // 필드
     private final HttpStatus status;
