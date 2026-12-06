@@ -43,28 +43,34 @@ public record PurchaseOrderDetailResponse(
         LocalDateTime receivedAt,
         @Schema(description = "취소 시각 (취소되지 않았으면 null)", example = "2026-11-24T16:00:00", nullable = true)
         LocalDateTime cancelledAt,
+        @Schema(description = "취소자 사번 (취소되지 않았으면 null)", example = "HQ001", nullable = true)
+        String cancelledBy,
+        @Schema(description = "취소 사유 (취소되지 않았으면 null)", example = "공급사 단종으로 발주 취소", nullable = true)
+        String cancelReason,
         @Schema(description = "품목 목록 (라인 번호 순)")
         List<PurchaseOrderLineResponse> lines
 ) {
 
-    public static PurchaseOrderDetailResponse from(PurchaseOrder purchaseOrder) {
-        return new PurchaseOrderDetailResponse(
-                purchaseOrder.getPoNumber(),
-                purchaseOrder.getVendor().getCode(),
-                purchaseOrder.getVendor().getName(),
-                purchaseOrder.getTargetWarehouseCode(),
-                purchaseOrder.getStatus(),
-                purchaseOrder.getExpectedArrival(),
-                purchaseOrder.getTotalAmount(),
-                purchaseOrder.getNote(),
-                purchaseOrder.getCreatedBy(),
-                purchaseOrder.getCreatedByName(),
-                purchaseOrder.getCreatedAt(),
-                purchaseOrder.getConfirmedBy(),
-                purchaseOrder.getConfirmedAt(),
-                purchaseOrder.getReceivedBy(),
-                purchaseOrder.getReceivedAt(),
-                purchaseOrder.getCancelledAt(),
-                purchaseOrder.getLines().stream().map(PurchaseOrderLineResponse::from).toList());
-    }
+        public static PurchaseOrderDetailResponse from(PurchaseOrder purchaseOrder) {
+                return new PurchaseOrderDetailResponse(
+                        purchaseOrder.getPoNumber(),
+                        purchaseOrder.getVendor().getCode(),
+                        purchaseOrder.getVendor().getName(),
+                        purchaseOrder.getTargetWarehouseCode(),
+                        purchaseOrder.getStatus(),
+                        purchaseOrder.getExpectedArrival(),
+                        purchaseOrder.getTotalAmount(),
+                        purchaseOrder.getNote(),
+                        purchaseOrder.getCreatedBy(),
+                        purchaseOrder.getCreatedByName(),
+                        purchaseOrder.getCreatedAt(),
+                        purchaseOrder.getConfirmedBy(),
+                        purchaseOrder.getConfirmedAt(),
+                        purchaseOrder.getReceivedBy(),
+                        purchaseOrder.getReceivedAt(),
+                        purchaseOrder.getCancelledAt(),
+                        purchaseOrder.getCancelledBy(),
+                        purchaseOrder.getCancelReason(),
+                        purchaseOrder.getLines().stream().map(PurchaseOrderLineResponse::from).toList());
+        }
 }

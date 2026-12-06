@@ -6,6 +6,7 @@ import erp.procurement.common.auth.RequireRoles;
 import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
@@ -35,7 +36,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.time.LocalDate;
 
 // 구매 발주 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
-@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회 API")
+@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회·확정·취소 API")
 @RequestMapping("/api/v1/purchase-orders")
 public interface PurchaseOrderApi {
 
@@ -139,7 +140,7 @@ public interface PurchaseOrderApi {
             - 품목은 SKU와 수량만 보냅니다. 부품명·단가는 서버가 부품 정보에서 **지금 값**을 가져와 저장합니다. 이후 부품 단가가 바뀌어도 이 발주는 그대로입니다.
             - 품목은 1~100개, 수량은 1 이상, 같은 SKU는 한 줄로 합쳐서 보냅니다.
             - 도착 예정일은 오늘(한국 시간) 이후여야 합니다.
-            - 발주번호는 `PO-{연도}-{4자리 순번}`으로 자동 부여됩니다.
+            - 발주번호는 `PO-{연도}-{순번}`으로 자동 부여됩니다. (순번은 0001부터, 9999 다음은 10000)
             - 작성자는 로그인 사용자입니다.
             - 성공하면 `Location` 헤더에 새 발주의 주소가 담깁니다.
             """)
@@ -184,6 +185,95 @@ public interface PurchaseOrderApi {
                             examples = @ExampleObject(value = CREATE_REQUEST)))
             @Valid @RequestBody PurchaseOrderCreateRequest request);
 
+    @Operation(summary = "구매 발주 확정", description = """
+            작성 중(`DRAFT`) 발주를 확정(`CONFIRMED`)합니다. 확정된 발주는 공급사에 전달되어 입고를 기다립니다. (화면 PO-03)
+
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - `DRAFT` 상태만 확정할 수 있습니다.
+            - 공급사가 거래 중단 상태면 확정할 수 없습니다.
+            - 확정자는 로그인 사용자, 확정 시각은 요청 시각(한국 시간)입니다.
+            - 요청 본문은 없습니다.
+            - 같은 발주를 동시에 확정·취소하면 먼저 처리된 요청만 성공합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "확정 성공 (확정된 발주 상세 반환)", useReturnTypeSchema = true,
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = CONFIRM_RESPONSE)))
+    @ApiResponse(responseCode = "404", description = "해당 발주번호의 발주가 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = PURCHASE_ORDER_NOT_FOUND)))
+    @ApiResponse(responseCode = "409", description = """
+            확정할 수 없음
+            - 발주가 `DRAFT`가 아님 (이미 확정, 입고 완료, 취소)
+            - 공급사가 거래 중단 상태
+            - 다른 요청이 먼저 이 발주를 바꿈 (새로고침 후 다시 시도)
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "확정할 수 없는 상태", value = PURCHASE_ORDER_INVALID_STATUS),
+                            @ExampleObject(name = "거래 중단 공급사", value = VENDOR_INACTIVE),
+                            @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
+                    }))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @PostMapping("/{poNumber}/confirm")
+    ApiResult<PurchaseOrderDetailResponse> confirmPurchaseOrder(
+            @Parameter(hidden = true) @CurrentUser AuthUser user,
+            @Parameter(description = "발주번호", example = "PO-2026-0005")
+            @PathVariable("poNumber") String poNumber);
+
+    @Operation(summary = "구매 발주 취소", description = """
+            입고 전 발주를 취소(`CANCELLED`)합니다. (화면 PO-03)
+
+            **허용 역할**: ADMIN, HQ_MANAGER (HQ_STAFF는 취소할 수 없습니다)
+
+            **동작 규칙**
+            - `DRAFT`, `CONFIRMED` 상태만 취소할 수 있습니다. 입고 완료(`RECEIVED`)나 이미 취소된 발주는 취소할 수 없습니다.
+            - 취소 사유는 필수입니다. (공백 불가, 200자 이하)
+            - 취소자는 로그인 사용자, 취소 시각은 요청 시각(한국 시간)입니다.
+            - 입고 전이므로 재고에는 영향이 없습니다.
+            - 같은 발주를 동시에 확정·취소하면 먼저 처리된 요청만 성공합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "취소 성공 (취소된 발주 상세 반환)", useReturnTypeSchema = true,
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = CANCEL_RESPONSE)))
+    @ApiResponse(responseCode = "400", description = """
+            요청 값 오류
+            - 취소 사유 누락, 공백, 200자 초과
+            - 요청 본문 없음, JSON 형식 오류
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = INVALID_REQUEST)))
+    @ApiResponse(responseCode = "404", description = "해당 발주번호의 발주가 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = PURCHASE_ORDER_NOT_FOUND)))
+    @ApiResponse(responseCode = "409", description = """
+            취소할 수 없음
+            - 발주가 입고 완료(`RECEIVED`)되었거나 이미 취소됨
+            - 다른 요청이 먼저 이 발주를 바꿈 (새로고침 후 다시 시도)
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "취소할 수 없는 상태", value = PURCHASE_ORDER_INVALID_STATUS),
+                            @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
+                    }))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER})
+    @PostMapping("/{poNumber}/cancel")
+    ApiResult<PurchaseOrderDetailResponse> cancelPurchaseOrder(
+            @Parameter(hidden = true) @CurrentUser AuthUser user,
+            @Parameter(description = "발주번호", example = "PO-2026-0004")
+            @PathVariable("poNumber") String poNumber,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderCancelRequest.class),
+                            examples = @ExampleObject(value = CANCEL_REQUEST)))
+            @Valid @RequestBody PurchaseOrderCancelRequest request);
+
     // 요청 예시
     String CREATE_REQUEST = """
             {
@@ -195,6 +285,11 @@ public interface PurchaseOrderApi {
                 { "sku": "OIL-FLT-001", "quantity": 10 },
                 { "sku": "BRK-PAD-FR-001", "quantity": 2 }
               ]
+            }""";
+
+    String CANCEL_REQUEST = """
+            {
+              "reason": "공급사 단종으로 발주 취소"
             }""";
 
     // 정상 응답 예시
@@ -279,6 +374,8 @@ public interface PurchaseOrderApi {
                 "receivedBy": null,
                 "receivedAt": null,
                 "cancelledAt": null,
+                "cancelledBy": null,
+                "cancelReason": null,
                 "lines": [
                   {
                     "lineNo": 1,
@@ -323,6 +420,8 @@ public interface PurchaseOrderApi {
                 "receivedBy": null,
                 "receivedAt": null,
                 "cancelledAt": null,
+                "cancelledBy": null,
+                "cancelReason": null,
                 "lines": [
                   {
                     "lineNo": 1,
@@ -341,6 +440,89 @@ public interface PurchaseOrderApi {
                     "quantity": 2,
                     "receivedQuantity": 0,
                     "lineAmount": 77000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
+    String CONFIRM_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0005",
+                "vendorCode": "VD-003",
+                "vendorName": "한국점화",
+                "targetWarehouseCode": "WH-HQ-003",
+                "status": "CONFIRMED",
+                "expectedArrival": "2026-12-16",
+                "totalAmount": 1120000.00,
+                "note": "점화 부품 발주 초안",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-12-05T09:30:00",
+                "confirmedBy": "HQ001",
+                "confirmedAt": "2026-12-06T10:15:00",
+                "receivedBy": null,
+                "receivedAt": null,
+                "cancelledAt": null,
+                "cancelledBy": null,
+                "cancelReason": null,
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "SPK-PLG-IRD-04",
+                    "name": "스파크플러그 이리듐 4P",
+                    "unitPrice": 28000.00,
+                    "quantity": 40,
+                    "receivedQuantity": 0,
+                    "lineAmount": 1120000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
+    String CANCEL_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0004",
+                "vendorCode": "VD-004",
+                "vendorName": "동방전장",
+                "targetWarehouseCode": "WH-HQ-001",
+                "status": "CANCELLED",
+                "expectedArrival": "2026-12-05",
+                "totalAmount": 4210000.00,
+                "note": "전장 부품 정기 발주",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-11-28T09:30:00",
+                "confirmedBy": "HQ002",
+                "confirmedAt": "2026-11-29T10:00:00",
+                "receivedBy": null,
+                "receivedAt": null,
+                "cancelledAt": "2026-12-06T10:20:00",
+                "cancelledBy": "HQ001",
+                "cancelReason": "공급사 단종으로 발주 취소",
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "BAT-12V-60",
+                    "name": "배터리 12V 60Ah",
+                    "unitPrice": 95000.00,
+                    "quantity": 30,
+                    "receivedQuantity": 0,
+                    "lineAmount": 2850000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "O2-SNS-UP-01",
+                    "name": "산소센서 (상류)",
+                    "unitPrice": 68000.00,
+                    "quantity": 20,
+                    "receivedQuantity": 0,
+                    "lineAmount": 1360000.00
                   }
                 ]
               },
@@ -415,6 +597,26 @@ public interface PurchaseOrderApi {
               "error": {
                 "code": "PURCHASE_ORDER_NUMBER_CONFLICT",
                 "message": "다른 발주와 발주번호가 겹쳤습니다. 다시 시도해 주세요."
+              }
+            }""";
+
+    String PURCHASE_ORDER_INVALID_STATUS = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "PURCHASE_ORDER_INVALID_STATUS",
+                "message": "현재 발주 상태에서는 할 수 없는 작업입니다."
+              }
+            }""";
+
+    String CONCURRENT_MODIFICATION = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "CONCURRENT_MODIFICATION",
+                "message": "다른 사용자가 먼저 수정했습니다. 새로고침 후 다시 시도해 주세요."
               }
             }""";
 }
