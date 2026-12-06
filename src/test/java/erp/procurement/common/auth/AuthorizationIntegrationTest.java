@@ -148,4 +148,26 @@ class AuthorizationIntegrationTest {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("HQ_STAFF는 구매 발주를 취소할 수 없다")
+    void hqStaff_cannotCancelPurchaseOrder() throws Exception {
+        mockMvc.perform(post("/api/v1/purchase-orders/PO-2026-0001/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("HQ_STAFF"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "권한테스트"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("지점 역할은 구매 발주를 확정할 수 없다")
+    void branchRole_cannotConfirmPurchaseOrder() throws Exception {
+        mockMvc.perform(post("/api/v1/purchase-orders/PO-2026-0001/confirm")
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("BRANCH_STAFF")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
 }
