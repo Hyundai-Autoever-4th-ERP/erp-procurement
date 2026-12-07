@@ -1,0 +1,315 @@
+package erp.procurement.purchaseorder;
+
+import erp.procurement.client.item.ItemClient;
+import erp.procurement.client.item.ItemInfo;
+import erp.procurement.common.error.BusinessException;
+import erp.procurement.common.error.ErrorCode;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderLineRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
+import erp.procurement.purchaseorder.dto.response.*;
+import erp.procurement.vendor.Vendor;
+import erp.procurement.vendor.VendorRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
+public class PurchaseOrderService {
+
+    // 정렬을 허용하는 필드 → 엔티티 경로 (그 외 필드는 400)
+    private static final Map<String, String> SORT_PROPERTIES = Map.of(
+            "poNumber", "poNumber",
+            "vendorName", "vendor.name",
+            "totalAmount", "totalAmount",
+            "expectedArrival", "expectedArrival");
+
+    // 정렬 필드 중 값이 비어 있을 수 있는 필드
+    private static final String NULLABLE_SORT_PROPERTY = "expectedArrival";
+
+    // 정렬 값이 같을 때 순서를 고정하는 기준
+    private static final String TIE_BREAKER = "poNumber";
+
+    // 조회 기간 최대 일수
+    private static final int MAX_PERIOD_DAYS = 365;
+
+    // 업무 기준 시간대 (지연 판단의 "오늘")
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
+
+    // 발주번호 형식 (PO-연도-순번, 순번은 최소 4자리로 앞을 0으로 채움. 예: PO-2026-0001, PO-2026-10000)
+    private static final String PO_NUMBER_FORMAT = "PO-%d-%04d";
+
+    // 생성자 주입
+    private final PurchaseOrderRepository purchaseOrderRepository;
+    private final VendorRepository vendorRepository;
+    private final ItemClient itemClient;
+
+    // 목록 조회 (목록·전체 건수·상태별 건수가 같은 시점의 데이터를 보도록 REPEATABLE READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PurchaseOrderListResponse getPurchaseOrders(PurchaseOrderSearchCondition condition, Pageable pageable) {
+
+        // 기간·정렬 검사
+        validatePeriod(condition.from(), condition.to());
+        Pageable sortedPageable = PageRequest.of(
+                pageable.getPageNumber(), pageable.getPageSize(), toSort(pageable.getSort()));
+
+        // 작성일 기간: from 0시부터 to 다음 날 0시 전까지
+        LocalDateTime from = condition.from() == null ? null : condition.from().atStartOfDay();
+        LocalDateTime to = condition.to() == null ? null : condition.to().plusDays(1).atStartOfDay();
+        LocalDate delayedBefore = condition.delayed() ? LocalDate.now(BUSINESS_ZONE) : null;
+        String pattern = toPattern(condition.keyword());
+
+        Page<PurchaseOrderSummaryResponse> page = purchaseOrderRepository.search(
+                condition.status(), condition.vendorCode(), from, to, delayedBefore, pattern, sortedPageable);
+        StatusCounts statusCounts = StatusCounts.from(purchaseOrderRepository.countByStatus(
+                condition.vendorCode(), from, to, delayedBefore, pattern));
+
+        return PurchaseOrderListResponse.of(page, statusCounts);
+    }
+
+    // KPI 요약 (쿼리 한 번이라 네 숫자가 항상 같은 시점 기준. 지연 판단은 목록의 delayed 필터와 같은 "오늘")
+    public PurchaseOrderKpiResponse getKpi() {
+        return purchaseOrderRepository.summarize(LocalDate.now(BUSINESS_ZONE));
+    }
+
+    // 상세 조회 (없는 발주번호면 404)
+    public PurchaseOrderDetailResponse getPurchaseOrder(String poNumber) {
+        return PurchaseOrderDetailResponse.from(findDetail(poNumber));
+    }
+
+    // 발주 작성: DRAFT 상태로 만들고, 품목의 부품명·단가는 지금 Item 값을 복사해 저장한다
+    @Transactional
+    public PurchaseOrderDetailResponse createPurchaseOrder(PurchaseOrderCreateRequest request,
+                                                           String createdBy, String createdByName) {
+        // 도착 예정일은 오늘(한국 시간) 이후만
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        if (request.expectedArrival().isBefore(today)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 같은 SKU가 두 줄이면 400
+        validateUniqueSkus(request.lines());
+
+        // 공급사: 없으면 404, 거래 중단이면 409
+        Vendor vendor = vendorRepository.findByCode(request.vendorCode())
+                .orElseThrow(() -> new BusinessException(ErrorCode.VENDOR_NOT_FOUND));
+        if (!vendor.isActive()) {
+            throw new BusinessException(ErrorCode.VENDOR_INACTIVE);
+        }
+
+        // 부품: 지금 이름·단가를 가져와 스냅샷으로 쓴다 (없으면 404, 거래 중단이면 409)
+        List<DraftLine> draftLines = toDraftLines(request.lines());
+
+        PurchaseOrder purchaseOrder = PurchaseOrder.draft(nextPoNumber(today.getYear()), vendor,
+                request.targetWarehouseCode(), request.expectedArrival(), request.note(),
+                createdBy, createdByName, LocalDateTime.now(BUSINESS_ZONE), draftLines);
+
+        try {
+            // 바로 INSERT를 실행해서 발주번호 UNIQUE 위반을 이 자리에서 잡는다
+            purchaseOrderRepository.saveAndFlush(purchaseOrder);
+        } catch (DataIntegrityViolationException e) {
+            // 동시에 작성되어 같은 번호를 받은 경우 → DB UNIQUE 제약이 막음 → 409 (다시 요청하면 다음 번호를 받는다)
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_NUMBER_CONFLICT);
+        }
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 초안 수정: 보낸 값만 바꾸고, 품목을 보내면 통째로 바꾼다
+    // 이미 있던 SKU는 작성 시점 부품명·단가를 그대로 쓰고, 새 SKU만 지금 Item 값을 복사한다
+    @Transactional
+    public PurchaseOrderDetailResponse updatePurchaseOrder(String poNumber, PurchaseOrderUpdateRequest request) {
+        // 바꿀 값이 하나도 없으면 400
+        if (!request.hasChanges()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 도착 예정일을 바꾼다면 오늘(한국 시간) 이후만
+        if (request.expectedArrival() != null && request.expectedArrival().isBefore(LocalDate.now(BUSINESS_ZONE))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 품목을 바꾼다면 같은 SKU가 두 줄이면 400
+        if (request.lines() != null) {
+            validateUniqueSkus(request.lines());
+        }
+
+        PurchaseOrder purchaseOrder = purchaseOrderRepository.findForUpdateByPoNumber(poNumber)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+
+        // Item을 부르기 전에 상태부터 확인한다 (확정된 발주에 없는 SKU를 보내도 404가 아니라 409가 나오게)
+        if (purchaseOrder.getStatus() != PurchaseOrderStatus.DRAFT) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+
+        List<DraftLine> draftLines = request.lines() == null ? null : toRevisedLines(purchaseOrder, request.lines());
+        purchaseOrder.revise(
+                request.targetWarehouseCode() != null ? request.targetWarehouseCode() : purchaseOrder.getTargetWarehouseCode(),
+                request.expectedArrival() != null ? request.expectedArrival() : purchaseOrder.getExpectedArrival(),
+                toNote(request.note(), purchaseOrder.getNote()),
+                draftLines);
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 확정: DRAFT → CONFIRMED (확정자는 로그인 사용자, 확정 시각은 지금)
+    // 같은 발주를 동시에 확정·취소하면 @Version 때문에 먼저 커밋한 쪽만 성공하고, 나머지는 커밋 시점에 409
+    @Transactional
+    public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, String confirmedBy) {
+        PurchaseOrder purchaseOrder = findDetail(poNumber);
+        purchaseOrder.confirm(confirmedBy, LocalDateTime.now(BUSINESS_ZONE));
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 취소: DRAFT·CONFIRMED → CANCELLED (취소자는 로그인 사용자, 취소 시각은 지금, 사유는 요청에서)
+    @Transactional
+    public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, String cancelledBy, String cancelReason) {
+        PurchaseOrder purchaseOrder = findDetail(poNumber);
+        purchaseOrder.cancel(cancelledBy, LocalDateTime.now(BUSINESS_ZONE), cancelReason);
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 기간은 둘 다 보내거나 둘 다 생략. 시작일이 종료일보다 늦거나 365일을 넘으면 400
+    private void validatePeriod(LocalDate from, LocalDate to) {
+        if (from == null && to == null) {
+            return;
+        }
+        if (from == null || to == null
+                || from.isAfter(to)
+                || ChronoUnit.DAYS.between(from, to) >= MAX_PERIOD_DAYS) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+    }
+
+    // 요청 정렬을 엔티티 경로로 바꾸고, 마지막에 발주번호 내림차순을 붙여 순서를 고정한다
+    private Sort toSort(Sort requested) {
+        List<Sort.Order> orders = new ArrayList<>();
+        boolean hasTieBreaker = false;
+
+        for (Sort.Order order : requested) {
+            String property = SORT_PROPERTIES.get(order.getProperty());
+            if (property == null) {
+                throw new BusinessException(ErrorCode.INVALID_REQUEST);
+            }
+            if (property.equals(TIE_BREAKER)) {
+                hasTieBreaker = true;
+            }
+            // 도착 예정일이 비어 있는 발주는 방향과 상관없이 맨 뒤로
+            // (비어 있을 수 없는 필드에 NULLS LAST를 붙이면 PostgreSQL이 인덱스 순서로 읽지 못하고 전체를 정렬한다)
+            Sort.Order converted = new Sort.Order(order.getDirection(), property);
+            orders.add(property.equals(NULLABLE_SORT_PROPERTY) ? converted.nullsLast() : converted);
+        }
+
+        if (!hasTieBreaker) {
+            orders.add(Sort.Order.desc(TIE_BREAKER));
+        }
+        return Sort.by(orders);
+    }
+
+    // 검색어 정리
+    private String toPattern(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        // LIKE 특수문자를 글자 그대로 찾도록 \를 붙인다 (\ 자체를 먼저 바꿔야 뒤에서 붙인 \와 섞이지 않는다)
+        String escaped = keyword.trim().toLowerCase()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
+    // 같은 SKU가 두 줄이면 400 (부품을 조회하기 전에 확인해야 없는·거래 중단 SKU를 두 줄 보내도 404·409가 아니라 400이 된다)
+    private void validateUniqueSkus(List<PurchaseOrderLineRequest> lines) {
+        long distinctSkus = lines.stream().map(PurchaseOrderLineRequest::sku).distinct().count();
+        if (distinctSkus != lines.size()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+    }
+
+    // 요청 품목 + Item 부품 정보 → 도메인이 쓰는 작성 재료
+    private List<DraftLine> toDraftLines(List<PurchaseOrderLineRequest> lines) {
+        Map<String, ItemInfo> items = itemClient.findBySkus(
+                lines.stream().map(PurchaseOrderLineRequest::sku).toList());
+
+        List<DraftLine> draftLines = new ArrayList<>();
+        for (PurchaseOrderLineRequest line : lines) {
+            draftLines.add(toDraftLine(items.get(line.sku()), line));
+        }
+        return draftLines;
+    }
+
+    // 수정 요청 품목 → 작성 재료 (이미 있던 SKU는 기존 스냅샷, 새 SKU만 Item에서 조회)
+    private List<DraftLine> toRevisedLines(PurchaseOrder purchaseOrder, List<PurchaseOrderLineRequest> lines) {
+        Map<String, PurchaseOrderLine> currentLines = purchaseOrder.getLines().stream()
+                .collect(Collectors.toMap(PurchaseOrderLine::getSku, Function.identity()));
+        List<String> newSkus = lines.stream()
+                .map(PurchaseOrderLineRequest::sku)
+                .filter(sku -> !currentLines.containsKey(sku))
+                .toList();
+        Map<String, ItemInfo> newItems = newSkus.isEmpty() ? Map.of() : itemClient.findBySkus(newSkus);
+
+        List<DraftLine> draftLines = new ArrayList<>();
+        for (PurchaseOrderLineRequest line : lines) {
+            PurchaseOrderLine current = currentLines.get(line.sku());
+            if (current != null) {
+                draftLines.add(new DraftLine(current.getSku(), current.getNameSnapshot(),
+                        current.getUnitPriceSnapshot(), line.quantity()));
+            } else {
+                draftLines.add(toDraftLine(newItems.get(line.sku()), line));
+            }
+        }
+        return draftLines;
+    }
+
+    // Item 부품 하나 → 작성 재료 (없으면 404, 거래 중단이면 409)
+    private DraftLine toDraftLine(ItemInfo item, PurchaseOrderLineRequest line) {
+        if (item == null) {
+            throw new BusinessException(ErrorCode.ITEM_NOT_FOUND);
+        }
+        if (!item.active()) {
+            throw new BusinessException(ErrorCode.ITEM_INACTIVE);
+        }
+        return new DraftLine(item.sku(), item.name(), item.unitPrice(), line.quantity());
+    }
+
+    // 비고: 보내지 않으면(null) 그대로, 빈 문자열이면 삭제
+    private String toNote(String requested, String current) {
+        if (requested == null) {
+            return current;
+        }
+        return requested.isBlank() ? null : requested;
+    }
+
+    // 올해 발주번호 중 가장 큰 순번 + 1 (올해 첫 발주면 0001)
+    // 순번은 "PO-2026-" 다음 글자부터라서 시작 위치는 접두어 길이 + 1 (substring은 1부터 센다)
+    private String nextPoNumber(int year) {
+        String prefix = "PO-" + year + "-";
+        int next = purchaseOrderRepository.findMaxPoSequence(prefix + "%", prefix.length() + 1)
+                .orElse(0) + 1;
+        return String.format(PO_NUMBER_FORMAT, year, next);
+    }
+
+    // 발주번호로 공급사·품목까지 한 번에 조회 (없으면 404)
+    private PurchaseOrder findDetail(String poNumber) {
+        return purchaseOrderRepository.findDetailByPoNumber(poNumber)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+    }
+}
