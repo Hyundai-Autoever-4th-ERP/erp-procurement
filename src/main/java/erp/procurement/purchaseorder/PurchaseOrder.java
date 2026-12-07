@@ -183,14 +183,23 @@ public class PurchaseOrder {
     }
 
     // 품목을 통째로 바꾸고 라인 번호를 1부터 다시 매긴다
-    // 새 라인을 전부 만든 뒤에 기존 라인과 바꾸므로, 중간에 잘못된 품목이 있으면 기존 품목은 그대로 남는다
+    // 같은 라인 번호는 기존 라인을 재사용해 내용만 덮어쓴다
+    // (지우고 같은 번호로 새로 넣으면 Hibernate가 INSERT를 DELETE보다 먼저 실행해 (purchase_order_id, line_no) UNIQUE에 걸린다)
     private void replaceLines(List<DraftLine> draftLines) {
-        List<PurchaseOrderLine> newLines = new ArrayList<>();
-        for (DraftLine draftLine : draftLines) {
-            newLines.add(PurchaseOrderLine.create(this, newLines.size() + 1, draftLine));
+        // 먼저 모든 품목을 검사한다 (하나라도 잘못되면 기존 품목은 그대로 남는다)
+        draftLines.forEach(PurchaseOrderLine::validate);
+
+        for (int i = 0; i < draftLines.size(); i++) {
+            if (i < lines.size()) {
+                lines.get(i).overwrite(draftLines.get(i));
+            } else {
+                lines.add(PurchaseOrderLine.create(this, i + 1, draftLines.get(i)));
+            }
         }
-        lines.clear();
-        lines.addAll(newLines);
+        // 남는 기존 라인은 뒤에서부터 지운다 (orphanRemoval로 DELETE)
+        while (lines.size() > draftLines.size()) {
+            lines.remove(lines.size() - 1);
+        }
         // 총액 = 라인 금액(스냅샷 단가 × 수량)의 합
         this.totalAmount = lines.stream()
                 .map(PurchaseOrderLine::getLineAmount)

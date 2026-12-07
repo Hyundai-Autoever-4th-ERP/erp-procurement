@@ -61,14 +61,27 @@ public class PurchaseOrderLine {
 
     // 발주 작성 시 PurchaseOrder.draft()에서만 호출한다 (같은 패키지 안에서만 사용)
     static PurchaseOrderLine create(PurchaseOrder purchaseOrder, int lineNo, DraftLine draftLine) {
-        // 수량은 1 이상, 단가는 0 이상 (DB CHECK 제약과 같은 규칙)
+        validate(draftLine);
+        return new PurchaseOrderLine(purchaseOrder, lineNo, draftLine.sku(),
+                draftLine.name(), draftLine.unitPrice(), draftLine.quantity());
+    }
+
+    // 초안 수정 시 PurchaseOrder에서만 호출한다: 라인 번호는 그대로 두고 품목 내용만 바꾼다
+    void overwrite(DraftLine draftLine) {
+        validate(draftLine);
+        this.sku = draftLine.sku();
+        this.nameSnapshot = draftLine.name();
+        this.unitPriceSnapshot = draftLine.unitPrice();
+        this.quantity = draftLine.quantity();
+    }
+
+    // 수량은 1 이상, 단가는 0 이상 (DB CHECK 제약과 같은 규칙)
+    static void validate(DraftLine draftLine) {
         if (draftLine.quantity() < 1
                 || draftLine.unitPrice() == null
                 || draftLine.unitPrice().signum() < 0) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
-        return new PurchaseOrderLine(purchaseOrder, lineNo, draftLine.sku(),
-                draftLine.name(), draftLine.unitPrice(), draftLine.quantity());
     }
 
     // 라인 금액 = 스냅샷 단가 × 수량
