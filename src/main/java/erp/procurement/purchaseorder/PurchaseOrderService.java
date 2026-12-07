@@ -143,7 +143,9 @@ public class PurchaseOrderService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
 
-        PurchaseOrder purchaseOrder = findDetail(poNumber);
+        PurchaseOrder purchaseOrder = purchaseOrderRepository.findForUpdateByPoNumber(poNumber)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+
         // Item을 부르기 전에 상태부터 확인한다 (확정된 발주에 없는 SKU를 보내도 404가 아니라 409가 나오게)
         if (purchaseOrder.getStatus() != PurchaseOrderStatus.DRAFT) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
