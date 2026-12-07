@@ -420,6 +420,10 @@ class PurchaseOrderApiIntegrationTest {
                         [{"sku": " ", "quantity": 1}]""")),
                 Arguments.of("같은 SKU 두 줄", createBody("VD-902", nextWeek, """
                         [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]""")),
+                Arguments.of("없는 SKU 두 줄", createBody("VD-902", nextWeek, """
+                        [{"sku": "NO-SUCH-SKU", "quantity": 1}, {"sku": "NO-SUCH-SKU", "quantity": 2}]""")),
+                Arguments.of("거래 중단 SKU 두 줄", createBody("VD-902", nextWeek, """
+                        [{"sku": "WPR-BLD-22", "quantity": 1}, {"sku": "WPR-BLD-22", "quantity": 2}]""")),
                 Arguments.of("도착 예정일이 어제", createBody("VD-902",
                         LocalDate.now(BUSINESS_ZONE).minusDays(1), oneLine("OIL-FLT-001"))),
                 Arguments.of("비고 501자", """
@@ -717,6 +721,10 @@ class PurchaseOrderApiIntegrationTest {
                         {"lines": [{"sku": "OIL-FLT-001", "quantity": 0}]}"""),
                 Arguments.of("같은 SKU 두 줄", """
                         {"lines": [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]}"""),
+                Arguments.of("없는 SKU 두 줄", """
+                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}, {"sku": "NO-SUCH-SKU", "quantity": 2}]}"""),
+                Arguments.of("거래 중단 SKU 두 줄", """
+                        {"lines": [{"sku": "WPR-BLD-22", "quantity": 1}, {"sku": "WPR-BLD-22", "quantity": 2}]}"""),
                 Arguments.of("JSON 형식 오류", "{")
         );
     }
