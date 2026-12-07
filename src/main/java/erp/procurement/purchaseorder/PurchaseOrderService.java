@@ -94,9 +94,7 @@ public class PurchaseOrderService {
 
     // 상세 조회 (없는 발주번호면 404)
     public PurchaseOrderDetailResponse getPurchaseOrder(String poNumber) {
-        PurchaseOrder purchaseOrder = purchaseOrderRepository.findDetailByPoNumber(poNumber)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
-        return PurchaseOrderDetailResponse.from(purchaseOrder);
+        return PurchaseOrderDetailResponse.from(findDetail(poNumber));
     }
 
     // 발주 작성: DRAFT 상태로 만들고, 품목의 부품명·단가는 지금 Item 값을 복사해 저장한다
@@ -130,6 +128,23 @@ public class PurchaseOrderService {
             // 동시에 작성되어 같은 번호를 받은 경우 → DB UNIQUE 제약이 막음 → 409 (다시 요청하면 다음 번호를 받는다)
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_NUMBER_CONFLICT);
         }
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 확정: DRAFT → CONFIRMED (확정자는 로그인 사용자, 확정 시각은 지금)
+    // 같은 발주를 동시에 확정·취소하면 @Version 때문에 먼저 커밋한 쪽만 성공하고, 나머지는 커밋 시점에 409
+    @Transactional
+    public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, String confirmedBy) {
+        PurchaseOrder purchaseOrder = findDetail(poNumber);
+        purchaseOrder.confirm(confirmedBy, LocalDateTime.now(BUSINESS_ZONE));
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
+    // 취소: DRAFT·CONFIRMED → CANCELLED (취소자는 로그인 사용자, 취소 시각은 지금, 사유는 요청에서)
+    @Transactional
+    public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, String cancelledBy, String cancelReason) {
+        PurchaseOrder purchaseOrder = findDetail(poNumber);
+        purchaseOrder.cancel(cancelledBy, LocalDateTime.now(BUSINESS_ZONE), cancelReason);
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
@@ -209,5 +224,11 @@ public class PurchaseOrderService {
         int next = purchaseOrderRepository.findMaxPoSequence(prefix + "%", prefix.length() + 1)
                 .orElse(0) + 1;
         return String.format(PO_NUMBER_FORMAT, year, next);
+    }
+
+    // 발주번호로 공급사·품목까지 한 번에 조회 (없으면 404)
+    private PurchaseOrder findDetail(String poNumber) {
+        return purchaseOrderRepository.findDetailByPoNumber(poNumber)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
     }
 }

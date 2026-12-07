@@ -2,6 +2,8 @@ package erp.procurement.purchaseorder;
 
 import com.jayway.jsonpath.JsonPath;
 import erp.procurement.support.TestTokens;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
@@ -23,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +50,9 @@ class PurchaseOrderApiIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @PersistenceContext
+    EntityManager entityManager;
 
     MockMvc mockMvc;
 
@@ -422,6 +429,143 @@ class PurchaseOrderApiIntegrationTest {
         );
     }
 
+    @Test
+    @DisplayName("DRAFT 발주를 확정하면 200과 CONFIRMED 상세를 반환하고 확정자·버전이 저장된다")
+    void confirm_draft() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(post(URL + "/PO-TEST-0001/confirm"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.poNumber").value("PO-TEST-0001"))
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.confirmedBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.confirmedAt").value(notNullValue()))
+                .andExpect(jsonPath("$.data.cancelledAt").value(nullValue()));
+
+        Map<String, Object> row = savedRow("PO-TEST-0001");
+        assertThat(row)
+                .containsEntry("status", "CONFIRMED")
+                .containsEntry("confirmed_by", "HQ002")
+                .containsEntry("version", 1L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PO-TEST-0002", "PO-TEST-0004", "PO-TEST-0005"})
+    @DisplayName("DRAFT가 아닌 발주(확정·입고 완료·취소)를 확정하면 409와 PURCHASE_ORDER_INVALID_STATUS를 반환한다")
+    void confirm_invalidStatus(String poNumber) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(post(URL + "/" + poNumber + "/confirm"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
+    }
+
+    @Test
+    @DisplayName("공급사가 거래 중단이면 확정할 수 없고 409와 VENDOR_INACTIVE를 반환한다")
+    void confirm_inactiveVendor() throws Exception {
+        givenOrders();
+        jdbcTemplate.update("update vendors set active = false where code = ?", VENDOR_CODE);
+
+        mockMvc.perform(post(URL + "/PO-TEST-0001/confirm"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("VENDOR_INACTIVE"));
+    }
+
+    @Test
+    @DisplayName("없는 발주를 확정하면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
+    void confirm_notFound() throws Exception {
+        mockMvc.perform(post(URL + "/PO-NONE-9999/confirm"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PO-TEST-0001", "PO-TEST-0002"})
+    @DisplayName("DRAFT·CONFIRMED 발주를 취소하면 200과 CANCELLED 상세를 반환하고 취소자·사유가 저장된다")
+    void cancel_success(String poNumber) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(cancel(poNumber, """
+                        {"reason": "공급사 단종으로 발주 취소"}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.poNumber").value(poNumber))
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.cancelledBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.cancelReason").value("공급사 단종으로 발주 취소"))
+                .andExpect(jsonPath("$.data.cancelledAt").value(notNullValue()));
+
+        Map<String, Object> row = savedRow(poNumber);
+        assertThat(row)
+                .containsEntry("status", "CANCELLED")
+                .containsEntry("cancelled_by", "HQ002")
+                .containsEntry("cancel_reason", "공급사 단종으로 발주 취소")
+                .containsEntry("version", 1L);
+        assertThat(row.get("cancelled_at")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("취소 사유는 200자까지 저장할 수 있다")
+    void cancel_reasonMaxLength() throws Exception {
+        givenOrders();
+        String reason = "가".repeat(200);
+
+        mockMvc.perform(cancel("PO-TEST-0001", """
+                        {"reason": "%s"}
+                        """.formatted(reason)))
+                .andExpect(status().isOk());
+
+        assertThat(savedRow("PO-TEST-0001")).containsEntry("cancel_reason", reason);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PO-TEST-0004", "PO-TEST-0005"})
+    @DisplayName("입고 완료·이미 취소된 발주를 취소하면 409와 PURCHASE_ORDER_INVALID_STATUS를 반환한다")
+    void cancel_invalidStatus(String poNumber) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(cancel(poNumber, """
+                        {"reason": "중복 요청"}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidCancelRequests")
+    @DisplayName("취소 사유가 잘못되면 400과 INVALID_REQUEST를 반환한다")
+    void cancel_invalidRequest(String description, String body) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(cancel("PO-TEST-0001", body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+
+    static Stream<Arguments> invalidCancelRequests() {
+        return Stream.of(
+                Arguments.of("사유 없음", "{}"),
+                Arguments.of("빈 사유", """
+                        {"reason": ""}"""),
+                Arguments.of("공백 사유", """
+                        {"reason": "   "}"""),
+                Arguments.of("사유 201자", """
+                        {"reason": "%s"}""".formatted("가".repeat(201))),
+                Arguments.of("본문 없음", "")
+        );
+    }
+
+    @Test
+    @DisplayName("없는 발주를 취소하면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
+    void cancel_notFound() throws Exception {
+        mockMvc.perform(cancel("PO-NONE-9999", """
+                        {"reason": "공급사 단종"}
+                        """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
+    }
+
     private void givenOrders() {
         jdbcTemplate.update("insert into vendors (code, name, active) values (?, ?, true)",
                 VENDOR_CODE, "테스트공급사");
@@ -466,6 +610,21 @@ class PurchaseOrderApiIntegrationTest {
     private long readLong(String url, String path) throws Exception {
         String body = mockMvc.perform(get(url)).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, path)).longValue();
+    }
+
+    private MockHttpServletRequestBuilder cancel(String poNumber, String body) {
+        return post(URL + "/" + poNumber + "/cancel")
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("HQ_MANAGER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    private Map<String, Object> savedRow(String poNumber) {
+        entityManager.flush();
+        return jdbcTemplate.queryForMap("""
+                select status, confirmed_by, cancelled_by, cancelled_at, cancel_reason, version
+                from purchase_orders where po_number = ?
+                """, poNumber);
     }
 
     private static String createBody(String vendorCode, LocalDate expectedArrival, String lines) {

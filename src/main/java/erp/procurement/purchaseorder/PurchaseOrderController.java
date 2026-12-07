@@ -3,6 +3,7 @@ package erp.procurement.purchaseorder;
 import erp.procurement.common.auth.AuthUser;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.docs.PurchaseOrderApi;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
@@ -54,5 +55,19 @@ public class PurchaseOrderController implements PurchaseOrderApi {
                 purchaseOrderService.createPurchaseOrder(request, user.employeeNumber(), user.name());
         return ResponseEntity.created(URI.create("/api/v1/purchase-orders/" + response.poNumber()))
                 .body(ApiResult.success(response));
+    }
+
+    // 확정 (PO-03 상태별 액션) → 확정자는 로그인 사용자
+    @Override
+    public ApiResult<PurchaseOrderDetailResponse> confirmPurchaseOrder(AuthUser user, String poNumber) {
+        return ApiResult.success(purchaseOrderService.confirmPurchaseOrder(poNumber, user.employeeNumber()));
+    }
+
+    // 취소 (PO-03 상태별 액션) → 취소자는 로그인 사용자, 사유는 요청 본문
+    @Override
+    public ApiResult<PurchaseOrderDetailResponse> cancelPurchaseOrder(AuthUser user, String poNumber,
+                                                                      PurchaseOrderCancelRequest request) {
+        return ApiResult.success(
+                purchaseOrderService.cancelPurchaseOrder(poNumber, user.employeeNumber(), request.reason()));
     }
 }

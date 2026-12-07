@@ -72,6 +72,11 @@ public class PurchaseOrder {
     // 취소 시각
     private LocalDateTime cancelledAt;
 
+    // 취소자 사번, 취소 사유
+    private String cancelledBy;
+
+    private String cancelReason;
+
     // 총액 (품목별 단가 × 수량의 합, 부가세 별도)
     @Column(nullable = false, precision = 18, scale = 2)
     private BigDecimal totalAmount;
@@ -128,6 +133,33 @@ public class PurchaseOrder {
                 .map(PurchaseOrderLine::getLineAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return purchaseOrder;
+    }
+
+    // 확정: 작성 중(DRAFT)인 발주만 확정할 수 있고, 거래가 중단된 공급사에는 확정할 수 없다
+    public void confirm(String confirmedBy, LocalDateTime confirmedAt) {
+        if (status != PurchaseOrderStatus.DRAFT) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+        if (!vendor.isActive()) {
+            throw new BusinessException(ErrorCode.VENDOR_INACTIVE);
+        }
+        this.status = PurchaseOrderStatus.CONFIRMED;
+        this.confirmedBy = confirmedBy;
+        this.confirmedAt = confirmedAt;
+    }
+
+    // 취소: 입고 전(DRAFT, CONFIRMED)인 발주만 취소할 수 있고, 취소 사유는 반드시 남긴다
+    public void cancel(String cancelledBy, LocalDateTime cancelledAt, String cancelReason) {
+        if (cancelReason == null || cancelReason.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        if (status != PurchaseOrderStatus.DRAFT && status != PurchaseOrderStatus.CONFIRMED) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+        this.status = PurchaseOrderStatus.CANCELLED;
+        this.cancelledBy = cancelledBy;
+        this.cancelledAt = cancelledAt;
+        this.cancelReason = cancelReason;
     }
 
     // 품목 목록은 읽기만 가능 (밖에서 add·remove로 바꾸지 못하게)

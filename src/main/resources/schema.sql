@@ -64,4 +64,9 @@ ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP;
 
 -- 확정·취소·입고 동시 요청 충돌 감지용 버전 (낙관적 락). 기존 행은 0부터 시작
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0;
+
+-- 취소자 사번, 취소 사유
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_by VARCHAR(40);
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR(200);
+
 COMMIT;
