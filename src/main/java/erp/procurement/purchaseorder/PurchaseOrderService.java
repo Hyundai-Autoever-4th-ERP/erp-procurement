@@ -106,6 +106,9 @@ public class PurchaseOrderService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
 
+        // 같은 SKU가 두 줄이면 400
+        validateUniqueSkus(request.lines());
+
         // 공급사: 없으면 404, 거래 중단이면 409
         Vendor vendor = vendorRepository.findByCode(request.vendorCode())
                 .orElseThrow(() -> new BusinessException(ErrorCode.VENDOR_NOT_FOUND));
@@ -138,9 +141,15 @@ public class PurchaseOrderService {
         if (!request.hasChanges()) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
+
         // 도착 예정일을 바꾼다면 오늘(한국 시간) 이후만
         if (request.expectedArrival() != null && request.expectedArrival().isBefore(LocalDate.now(BUSINESS_ZONE))) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        // 품목을 바꾼다면 같은 SKU가 두 줄이면 400
+        if (request.lines() != null) {
+            validateUniqueSkus(request.lines());
         }
 
         PurchaseOrder purchaseOrder = purchaseOrderRepository.findForUpdateByPoNumber(poNumber)
@@ -225,6 +234,14 @@ public class PurchaseOrderService {
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         return "%" + escaped + "%";
+    }
+
+    // 같은 SKU가 두 줄이면 400 (부품을 조회하기 전에 확인해야 없는·거래 중단 SKU를 두 줄 보내도 404·409가 아니라 400이 된다)
+    private void validateUniqueSkus(List<PurchaseOrderLineRequest> lines) {
+        long distinctSkus = lines.stream().map(PurchaseOrderLineRequest::sku).distinct().count();
+        if (distinctSkus != lines.size()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
     }
 
     // 요청 품목 + Item 부품 정보 → 도메인이 쓰는 작성 재료
