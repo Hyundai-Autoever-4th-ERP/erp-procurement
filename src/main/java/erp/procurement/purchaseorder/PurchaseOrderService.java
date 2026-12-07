@@ -142,7 +142,7 @@ public class PurchaseOrderService {
 
     // 취소: DRAFT·CONFIRMED → CANCELLED (취소자는 로그인 사용자, 취소 시각은 지금, 사유는 요청에서)
     @Transactional
-    public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, String cancelReason, String cancelledBy) {
+    public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, String cancelledBy, String cancelReason) {
         PurchaseOrder purchaseOrder = findDetail(poNumber);
         purchaseOrder.cancel(cancelledBy, LocalDateTime.now(BUSINESS_ZONE), cancelReason);
         return PurchaseOrderDetailResponse.from(purchaseOrder);

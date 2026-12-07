@@ -68,6 +68,6 @@ public class PurchaseOrderController implements PurchaseOrderApi {
     public ApiResult<PurchaseOrderDetailResponse> cancelPurchaseOrder(AuthUser user, String poNumber,
                                                                       PurchaseOrderCancelRequest request) {
         return ApiResult.success(
-                purchaseOrderService.cancelPurchaseOrder(poNumber, request.reason(), user.employeeNumber()));
+                purchaseOrderService.cancelPurchaseOrder(poNumber, user.employeeNumber(), request.reason()));
     }
 }
