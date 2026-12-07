@@ -2,10 +2,12 @@ package erp.procurement.purchaseorder;
 
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderSummaryResponse;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -42,6 +44,12 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     // 상세 조회: 공급사와 품목을 한 번의 쿼리로 같이 가져온다 (LAZY라 따로 조회하면 쿼리가 3번 나간다)
     @EntityGraph(attributePaths = {"vendor", "lines"})
     Optional<PurchaseOrder> findDetailByPoNumber(String poNumber);
+
+    // 초안 수정용 조회: 품목만 바뀌어 발주 행이 그대로여도 커밋 때 버전을 올린다
+    // (그래야 같은 순간의 확정·취소·수정과 충돌을 감지한다)
+    // 락은 발주에만 걸어야 해서 공급사·품목을 같이 가져오지 않는다 (품목에는 @Version이 없어서 같은 락을 걸 수 없음)
+    @Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)
+    Optional<PurchaseOrder> findForUpdateByPoNumber(String poNumber);
 
     // 해당 연도 발주번호 순번 중 가장 큰 값 (예: PO-2026-0007 → 7, 없으면 빈 값)
     // 문자열로 비교하면 "9999"가 "10000"보다 크게 잡히므로 뒤쪽 순번을 숫자로 바꿔 비교한다

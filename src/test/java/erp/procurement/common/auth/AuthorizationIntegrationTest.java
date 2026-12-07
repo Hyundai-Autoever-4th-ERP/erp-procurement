@@ -170,4 +170,17 @@ class AuthorizationIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
     }
+
+    @Test
+    @DisplayName("지점 역할은 구매 발주를 수정할 수 없다")
+    void branchRole_cannotUpdatePurchaseOrder() throws Exception {
+        mockMvc.perform(patch("/api/v1/purchase-orders/PO-2026-0001")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("BRANCH_MANAGER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"note": "권한테스트"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
 }

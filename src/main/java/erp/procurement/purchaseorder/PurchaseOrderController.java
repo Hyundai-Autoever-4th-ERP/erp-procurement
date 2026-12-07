@@ -6,6 +6,7 @@ import erp.procurement.purchaseorder.docs.PurchaseOrderApi;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
@@ -55,6 +56,13 @@ public class PurchaseOrderController implements PurchaseOrderApi {
                 purchaseOrderService.createPurchaseOrder(request, user.employeeNumber(), user.name());
         return ResponseEntity.created(URI.create("/api/v1/purchase-orders/" + response.poNumber()))
                 .body(ApiResult.success(response));
+    }
+
+    // 초안 수정 (PO-02) → 수정된 발주 상세
+    @Override
+    public ApiResult<PurchaseOrderDetailResponse> updatePurchaseOrder(String poNumber,
+                                                                      PurchaseOrderUpdateRequest request) {
+        return ApiResult.success(purchaseOrderService.updatePurchaseOrder(poNumber, request));
     }
 
     // 확정 (PO-03 상태별 액션) → 확정자는 로그인 사용자

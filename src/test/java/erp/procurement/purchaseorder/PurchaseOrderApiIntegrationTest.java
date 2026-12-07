@@ -26,16 +26,16 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
 @Transactional
@@ -420,6 +420,10 @@ class PurchaseOrderApiIntegrationTest {
                         [{"sku": " ", "quantity": 1}]""")),
                 Arguments.of("같은 SKU 두 줄", createBody("VD-902", nextWeek, """
                         [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]""")),
+                Arguments.of("없는 SKU 두 줄", createBody("VD-902", nextWeek, """
+                        [{"sku": "NO-SUCH-SKU", "quantity": 1}, {"sku": "NO-SUCH-SKU", "quantity": 2}]""")),
+                Arguments.of("거래 중단 SKU 두 줄", createBody("VD-902", nextWeek, """
+                        [{"sku": "WPR-BLD-22", "quantity": 1}, {"sku": "WPR-BLD-22", "quantity": 2}]""")),
                 Arguments.of("도착 예정일이 어제", createBody("VD-902",
                         LocalDate.now(BUSINESS_ZONE).minusDays(1), oneLine("OIL-FLT-001"))),
                 Arguments.of("비고 501자", """
@@ -566,6 +570,165 @@ class PurchaseOrderApiIntegrationTest {
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
     }
 
+    @Test
+    @DisplayName("헤더만 보내면 보낸 값만 바뀌고 나머지와 품목은 그대로다")
+    void update_headerOnly() throws Exception {
+        givenOrders();
+        LocalDate newArrival = today.plusDays(14);
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"expectedArrival": "%s", "note": "납기 조정"}
+                        """.formatted(newArrival)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.expectedArrival").value(newArrival.toString()))
+                .andExpect(jsonPath("$.data.note").value("납기 조정"))
+                .andExpect(jsonPath("$.data.targetWarehouseCode").value("WH-HQ-001"))
+                .andExpect(jsonPath("$.data.totalAmount").value(1000.0))
+                .andExpect(jsonPath("$.data.lines").isEmpty());
+    }
+
+    @Test
+    @DisplayName("품목을 교체하면 기존 SKU는 작성 시점 단가를 유지하고 새 SKU만 지금 단가를 쓴다")
+    void update_replaceLines() throws Exception {
+        givenDraftWithLines();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"lines": [{"sku": "OIL-FLT-001", "quantity": 10}, {"sku": "BRK-PAD-FR-001", "quantity": 2}]}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines.length()").value(2))
+                .andExpect(jsonPath("$.data.lines[0].lineNo").value(1))
+                .andExpect(jsonPath("$.data.lines[0].sku").value("OIL-FLT-001"))
+                .andExpect(jsonPath("$.data.lines[0].name").value("오일필터(작성 당시)"))
+                .andExpect(jsonPath("$.data.lines[0].unitPrice").value(1000.0))
+                .andExpect(jsonPath("$.data.lines[0].lineAmount").value(10000.0))
+                .andExpect(jsonPath("$.data.lines[1].lineNo").value(2))
+                .andExpect(jsonPath("$.data.lines[1].sku").value("BRK-PAD-FR-001"))
+                .andExpect(jsonPath("$.data.lines[1].unitPrice").value(38500.0))
+                .andExpect(jsonPath("$.data.totalAmount").value(87000.0));
+
+        List<Map<String, Object>> lines = savedLines("PO-TEST-0001");
+        assertThat(lines).extracting(row -> row.get("line_no")).containsExactly(1, 2);
+        assertThat(lines).extracting(row -> row.get("sku")).containsExactly("OIL-FLT-001", "BRK-PAD-FR-001");
+        assertThat((BigDecimal) lines.get(0).get("unit_price_snapshot")).isEqualByComparingTo("1000");
+        assertThat(savedRow("PO-TEST-0001")).containsEntry("version", 1L);
+    }
+
+    @Test
+    @DisplayName("품목을 줄이면 남은 품목이 라인 번호 1부터 다시 저장된다")
+    void update_shrinkLines() throws Exception {
+        givenDraftWithLines();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"lines": [{"sku": "AIR-FLT-002", "quantity": 4}]}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines.length()").value(1))
+                .andExpect(jsonPath("$.data.lines[0].lineNo").value(1))
+                .andExpect(jsonPath("$.data.lines[0].sku").value("AIR-FLT-002"))
+                .andExpect(jsonPath("$.data.totalAmount").value(8000.0));
+
+        List<Map<String, Object>> lines = savedLines("PO-TEST-0001");
+        assertThat(lines).extracting(row -> row.get("line_no")).containsExactly(1);
+        assertThat(lines).extracting(row -> row.get("sku")).containsExactly("AIR-FLT-002");
+    }
+
+    @Test
+    @DisplayName("비고에 빈 문자열을 보내면 비고가 지워진다")
+    void update_clearNote() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"note": ""}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.note").value(nullValue()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PO-TEST-0002", "PO-TEST-0004", "PO-TEST-0005"})
+    @DisplayName("DRAFT가 아닌 발주를 수정하면 부품 조회보다 먼저 409와 PURCHASE_ORDER_INVALID_STATUS를 반환한다")
+    void update_invalidStatus(String poNumber) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(update(poNumber, """
+                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}]}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
+    }
+
+    @Test
+    @DisplayName("새로 추가한 부품이 없으면 404와 ITEM_NOT_FOUND를 반환한다")
+    void update_newItemNotFound() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}]}
+                        """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("ITEM_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("새로 추가한 부품이 거래 중단이면 409와 ITEM_INACTIVE를 반환한다")
+    void update_newItemInactive() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"lines": [{"sku": "WPR-BLD-22", "quantity": 1}]}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("ITEM_INACTIVE"));
+    }
+
+    @Test
+    @DisplayName("없는 발주를 수정하면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
+    void update_notFound() throws Exception {
+        mockMvc.perform(update("PO-NONE-9999", """
+                        {"note": "변경"}
+                        """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidUpdateRequests")
+    @DisplayName("잘못된 수정 요청이면 400과 INVALID_REQUEST를 반환한다")
+    void update_invalidRequest(String description, String body) throws Exception {
+        givenOrders();
+
+        mockMvc.perform(update("PO-TEST-0001", body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+
+    static Stream<Arguments> invalidUpdateRequests() {
+        return Stream.of(
+                Arguments.of("바꿀 값 없음", "{}"),
+                Arguments.of("도착 예정일이 어제", """
+                        {"expectedArrival": "%s"}""".formatted(LocalDate.now(BUSINESS_ZONE).minusDays(1))),
+                Arguments.of("입고 창고 공백", """
+                        {"targetWarehouseCode": "   "}"""),
+                Arguments.of("비고 501자", """
+                        {"note": "%s"}""".formatted("가".repeat(501))),
+                Arguments.of("품목 0개", """
+                        {"lines": []}"""),
+                Arguments.of("품목에 null", """
+                        {"lines": [null]}"""),
+                Arguments.of("수량 0", """
+                        {"lines": [{"sku": "OIL-FLT-001", "quantity": 0}]}"""),
+                Arguments.of("같은 SKU 두 줄", """
+                        {"lines": [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]}"""),
+                Arguments.of("없는 SKU 두 줄", """
+                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}, {"sku": "NO-SUCH-SKU", "quantity": 2}]}"""),
+                Arguments.of("거래 중단 SKU 두 줄", """
+                        {"lines": [{"sku": "WPR-BLD-22", "quantity": 1}, {"sku": "WPR-BLD-22", "quantity": 2}]}"""),
+                Arguments.of("JSON 형식 오류", "{")
+        );
+    }
+
     private void givenOrders() {
         jdbcTemplate.update("insert into vendors (code, name, active) values (?, ?, true)",
                 VENDOR_CODE, "테스트공급사");
@@ -624,6 +787,28 @@ class PurchaseOrderApiIntegrationTest {
         return jdbcTemplate.queryForMap("""
                 select status, confirmed_by, cancelled_by, cancelled_at, cancel_reason, version
                 from purchase_orders where po_number = ?
+                """, poNumber);
+    }
+
+    private void givenDraftWithLines() {
+        givenOrders();
+        insertLine("PO-TEST-0001", 1, "OIL-FLT-001", "오일필터(작성 당시)", "1000", 3);
+        insertLine("PO-TEST-0001", 2, "AIR-FLT-002", "에어필터", "2000", 1);
+    }
+
+    private MockHttpServletRequestBuilder update(String poNumber, String body) {
+        return patch(URL + "/" + poNumber)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+    }
+
+    private List<Map<String, Object>> savedLines(String poNumber) {
+        entityManager.flush();
+        return jdbcTemplate.queryForList("""
+                select line_no, sku, name_snapshot, unit_price_snapshot, quantity
+                from purchase_order_lines
+                where purchase_order_id = (select id from purchase_orders where po_number = ?)
+                order by line_no
                 """, poNumber);
     }
 
