@@ -6,14 +6,15 @@ SELECT pg_advisory_xact_lock(hashtext('erp-procurement-demo'));
 WITH po_seed (po_number, vendor_code, target_warehouse_code, status,
               created_by, created_by_name, created_days_ago,
               confirmed_by, confirmed_days_ago, expected_in_days,
-              received_by, received_days_ago, cancelled_days_ago, note) AS (
+              received_by, received_days_ago,
+              cancelled_by, cancelled_days_ago, cancel_reason, note) AS (
     VALUES
-        ('PO-2026-0001', 'VD-001', 'WH-HQ-001', 'RECEIVED',  'HQ002', '박철수', 40, 'HQ002', 38, -30, 'HQ002', 29, NULL::int, '필터류 정기 발주'),
-        ('PO-2026-0002', 'VD-005', 'WH-HQ-002', 'RECEIVED',  'HQ002', '박철수', 25, 'HQ001', 24, -15, 'HQ002', 14, NULL, '동절기 타이어 보충'),
-        ('PO-2026-0003', 'VD-002', 'WH-HQ-001', 'CONFIRMED', 'HQ002', '박철수', 14, 'HQ001', 12,  -3, NULL,    NULL, NULL, '재고 소진 브레이크 부품 보충'),
-        ('PO-2026-0004', 'VD-004', 'WH-HQ-001', 'CONFIRMED', 'HQ002', '박철수',  5, 'HQ002',  4,   2, NULL,    NULL, NULL, '전장 부품 정기 발주'),
-        ('PO-2026-0005', 'VD-003', 'WH-HQ-003', 'DRAFT',     'HQ002', '박철수',  1, NULL,  NULL,  10, NULL,    NULL, NULL, '점화 부품 발주 초안'),
-        ('PO-2026-0006', 'VD-001', 'WH-HQ-002', 'CANCELLED', 'HQ001', '김영희', 10, NULL,  NULL,   5, NULL,    NULL,    9, '수요 재검토로 취소')
+        ('PO-2026-0001', 'VD-001', 'WH-HQ-001', 'RECEIVED',  'HQ002', '박철수', 40, 'HQ002', 38, -30, 'HQ002', 29, NULL,    NULL::int, NULL,                '필터류 정기 발주'),
+        ('PO-2026-0002', 'VD-005', 'WH-HQ-002', 'RECEIVED',  'HQ002', '박철수', 25, 'HQ001', 24, -15, 'HQ002', 14, NULL,    NULL,      NULL,                '동절기 타이어 보충'),
+        ('PO-2026-0003', 'VD-002', 'WH-HQ-001', 'CONFIRMED', 'HQ002', '박철수', 14, 'HQ001', 12,  -3, NULL,    NULL, NULL,    NULL,      NULL,                '재고 소진 브레이크 부품 보충'),
+        ('PO-2026-0004', 'VD-004', 'WH-HQ-001', 'CONFIRMED', 'HQ002', '박철수',  5, 'HQ002',  4,   2, NULL,    NULL, NULL,    NULL,      NULL,                '전장 부품 정기 발주'),
+        ('PO-2026-0005', 'VD-003', 'WH-HQ-003', 'DRAFT',     'HQ002', '박철수',  1, NULL,  NULL,  10, NULL,    NULL, NULL,    NULL,      NULL,                '점화 부품 발주 초안'),
+        ('PO-2026-0006', 'VD-001', 'WH-HQ-002', 'CANCELLED', 'HQ001', '김영희', 10, NULL,  NULL,   5, NULL,    NULL, 'HQ001', 9,         '수요 재검토로 취소', '수요 재검토로 취소')
 ),
 line_seed (po_number, line_no, sku, name_snapshot, unit_price_snapshot, quantity, received_quantity) AS (
     VALUES
@@ -43,7 +44,8 @@ inserted AS (
     INSERT INTO purchase_orders (po_number, vendor_id, target_warehouse_code, status,
                                  created_by, created_by_name, created_at,
                                  confirmed_by, confirmed_at, ordered_at, expected_arrival,
-                                 received_by, received_at, cancelled_at, total_amount, note)
+                                 received_by, received_at,
+                                 cancelled_by, cancelled_at, cancel_reason, total_amount, note)
     SELECT p.po_number, v.id, p.target_warehouse_code, p.status,
            p.created_by, p.created_by_name, (CURRENT_DATE - p.created_days_ago) + TIME '09:30',
            p.confirmed_by,
@@ -51,7 +53,7 @@ inserted AS (
            (CURRENT_DATE - p.confirmed_days_ago) + TIME '14:00',
            CURRENT_DATE + p.expected_in_days,
            p.received_by, (CURRENT_DATE - p.received_days_ago) + TIME '11:00',
-           (CURRENT_DATE - p.cancelled_days_ago) + TIME '16:00',
+           p.cancelled_by, (CURRENT_DATE - p.cancelled_days_ago) + TIME '16:00', p.cancel_reason,
            t.total_amount, p.note
     FROM po_seed p, vendors v, totals t
     WHERE v.code = p.vendor_code
@@ -64,4 +66,11 @@ INSERT INTO purchase_order_lines (purchase_order_id, line_no, sku, name_snapshot
 SELECT i.id, l.line_no, l.sku, l.name_snapshot, l.unit_price_snapshot, l.quantity, l.received_quantity
 FROM inserted i, line_seed l
 WHERE l.po_number = i.po_number;
+
+-- 취소자·취소 사유 컬럼이 생기기 전에 데모 데이터를 넣은 DB: 비어 있을 때만 채운다
+UPDATE purchase_orders
+SET cancelled_by = 'HQ001', cancel_reason = '수요 재검토로 취소'
+WHERE po_number = 'PO-2026-0006'
+  AND status = 'CANCELLED'
+  AND cancel_reason IS NULL;
 COMMIT;

@@ -452,11 +452,11 @@ public interface PurchaseOrderApi {
               "data": {
                 "poNumber": "PO-2026-0005",
                 "vendorCode": "VD-003",
-                "vendorName": "한국점화",
+                "vendorName": "한라엔진부품",
                 "targetWarehouseCode": "WH-HQ-003",
                 "status": "CONFIRMED",
                 "expectedArrival": "2026-12-16",
-                "totalAmount": 1120000.00,
+                "totalAmount": 1795000.00,
                 "note": "점화 부품 발주 초안",
                 "createdBy": "HQ002",
                 "createdByName": "박철수",
@@ -477,6 +477,15 @@ public interface PurchaseOrderApi {
                     "quantity": 40,
                     "receivedQuantity": 0,
                     "lineAmount": 1120000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "IGN-COIL-V6-01",
+                    "name": "점화코일 V6 엔진용",
+                    "unitPrice": 45000.00,
+                    "quantity": 15,
+                    "receivedQuantity": 0,
+                    "lineAmount": 675000.00
                   }
                 ]
               },
