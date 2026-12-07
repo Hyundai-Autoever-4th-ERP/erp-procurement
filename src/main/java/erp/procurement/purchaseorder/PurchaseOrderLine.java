@@ -59,7 +59,7 @@ public class PurchaseOrderLine {
         this.receivedQuantity = 0;
     }
 
-    // 발주 작성 시 PurchaseOrder.draft()에서만 호출한다 (같은 패키지 안에서만 사용)
+    // 발주 작성·수정 시 PurchaseOrder에서만 호출한다 (같은 패키지 안에서만 사용)
     static PurchaseOrderLine create(PurchaseOrder purchaseOrder, int lineNo, DraftLine draftLine) {
         validate(draftLine);
         return new PurchaseOrderLine(purchaseOrder, lineNo, draftLine.sku(),
