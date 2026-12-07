@@ -113,26 +113,28 @@ public class PurchaseOrder {
                                       LocalDate expectedArrival, String note,
                                       String createdBy, String createdByName, LocalDateTime createdAt,
                                       List<DraftLine> draftLines) {
-        // 품목이 하나도 없는 발주는 만들 수 없다
-        if (draftLines == null || draftLines.isEmpty()) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST);
-        }
-        // 같은 부품은 한 줄로만 적는다 (수량을 합쳐서)
-        long distinctSkus = draftLines.stream().map(DraftLine::sku).distinct().count();
-        if (distinctSkus != draftLines.size()) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST);
-        }
+        validateLines(draftLines);
 
         PurchaseOrder purchaseOrder = new PurchaseOrder(poNumber, vendor, targetWarehouseCode,
                 expectedArrival, note, createdBy, createdByName, createdAt);
-        for (DraftLine draftLine : draftLines) {
-            purchaseOrder.lines.add(PurchaseOrderLine.create(purchaseOrder, purchaseOrder.lines.size() + 1, draftLine));
-        }
-        // 총액 = 라인 금액(스냅샷 단가 × 수량)의 합
-        purchaseOrder.totalAmount = purchaseOrder.lines.stream()
-                .map(PurchaseOrderLine::getLineAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        purchaseOrder.replaceLines(draftLines);
         return purchaseOrder;
+    }
+
+    // 초안 수정: 작성 중(DRAFT)인 발주만 고칠 수 있다
+    // 헤더는 받은 값으로 바꾸고, 품목은 보냈을 때(null이 아닐 때)만 통째로 바꾼다
+    public void revise(String targetWarehouseCode, LocalDate expectedArrival, String note,
+                       List<DraftLine> draftLines) {
+        if (status != PurchaseOrderStatus.DRAFT) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+        if (draftLines != null) {
+            validateLines(draftLines);
+            replaceLines(draftLines);
+        }
+        this.targetWarehouseCode = targetWarehouseCode;
+        this.expectedArrival = expectedArrival;
+        this.note = note;
     }
 
     // 확정: 작성 중(DRAFT)인 발주만 확정할 수 있고, 거래가 중단된 공급사에는 확정할 수 없다
@@ -165,5 +167,33 @@ public class PurchaseOrder {
     // 품목 목록은 읽기만 가능 (밖에서 add·remove로 바꾸지 못하게)
     public List<PurchaseOrderLine> getLines() {
         return Collections.unmodifiableList(lines);
+    }
+
+    // 작성·수정 공통 품목 규칙
+    private static void validateLines(List<DraftLine> draftLines) {
+        // 품목이 하나도 없는 발주는 만들 수 없다
+        if (draftLines == null || draftLines.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        // 같은 부품은 한 줄로만 적는다 (수량을 합쳐서)
+        long distinctSkus = draftLines.stream().map(DraftLine::sku).distinct().count();
+        if (distinctSkus != draftLines.size()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+    }
+
+    // 품목을 통째로 바꾸고 라인 번호를 1부터 다시 매긴다
+    // 새 라인을 전부 만든 뒤에 기존 라인과 바꾸므로, 중간에 잘못된 품목이 있으면 기존 품목은 그대로 남는다
+    private void replaceLines(List<DraftLine> draftLines) {
+        List<PurchaseOrderLine> newLines = new ArrayList<>();
+        for (DraftLine draftLine : draftLines) {
+            newLines.add(PurchaseOrderLine.create(this, newLines.size() + 1, draftLine));
+        }
+        lines.clear();
+        lines.addAll(newLines);
+        // 총액 = 라인 금액(스냅샷 단가 × 수량)의 합
+        this.totalAmount = lines.stream()
+                .map(PurchaseOrderLine::getLineAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

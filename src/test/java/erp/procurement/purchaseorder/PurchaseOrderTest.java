@@ -207,6 +207,109 @@ class PurchaseOrderTest {
         assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.DRAFT);
     }
 
+    @Test
+    @DisplayName("DRAFT 발주를 수정하면 헤더와 품목이 바뀌고 라인 번호와 총액을 다시 계산한다")
+    void revise_headerAndLines() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        purchaseOrder.revise("WH-HQ-002", LocalDate.of(2026, 12, 20), "수량 조정", List.of(
+                new DraftLine("OF-002", "오일 필터", new BigDecimal("8500"), 3),
+                new DraftLine("BP-001", "브레이크 패드", new BigDecimal("32000"), 5)));
+
+        assertThat(purchaseOrder.getTargetWarehouseCode()).isEqualTo("WH-HQ-002");
+        assertThat(purchaseOrder.getExpectedArrival()).isEqualTo(LocalDate.of(2026, 12, 20));
+        assertThat(purchaseOrder.getNote()).isEqualTo("수량 조정");
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getLineNo, PurchaseOrderLine::getSku, PurchaseOrderLine::getQuantity)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(1, "OF-002", 3),
+                        org.assertj.core.groups.Tuple.tuple(2, "BP-001", 5));
+        assertThat(purchaseOrder.getTotalAmount()).isEqualByComparingTo("185500");
+    }
+
+    @Test
+    @DisplayName("품목을 보내지 않으면(null) 헤더만 바뀌고 품목과 총액은 그대로다")
+    void revise_keepsLinesWhenNull() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        purchaseOrder.revise("WH-HQ-001", LocalDate.of(2026, 12, 15), null, null);
+
+        assertThat(purchaseOrder.getExpectedArrival()).isEqualTo(LocalDate.of(2026, 12, 15));
+        assertThat(purchaseOrder.getNote()).isNull();
+        assertThat(purchaseOrder.getLines()).hasSize(1);
+        assertThat(purchaseOrder.getTotalAmount()).isEqualByComparingTo("320000");
+    }
+
+    @Test
+    @DisplayName("품목을 줄이면 남은 품목이 라인 번호 1부터 다시 매겨진다")
+    void revise_shrinksLines() {
+        PurchaseOrder purchaseOrder = draft(List.of(
+                new DraftLine("BP-001", "브레이크 패드", new BigDecimal("32000"), 10),
+                new DraftLine("OF-002", "오일 필터", new BigDecimal("8500"), 3),
+                new DraftLine("SP-003", "점화 플러그", new BigDecimal("12000"), 4)));
+
+        purchaseOrder.revise("WH-HQ-001", LocalDate.of(2026, 12, 11), "긴급 보충", List.of(
+                new DraftLine("SP-003", "점화 플러그", new BigDecimal("12000"), 4)));
+
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getLineNo, PurchaseOrderLine::getSku)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(1, "SP-003"));
+        assertThat(purchaseOrder.getTotalAmount()).isEqualByComparingTo("48000");
+    }
+
+    @Test
+    @DisplayName("확정된 발주를 수정하면 PURCHASE_ORDER_INVALID_STATUS이고 그대로다")
+    void revise_confirmed() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+
+        assertError(() -> purchaseOrder.revise("WH-HQ-002", LocalDate.of(2026, 12, 20), "변경", null),
+                ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getTargetWarehouseCode()).isEqualTo("WH-HQ-001");
+    }
+
+    @Test
+    @DisplayName("취소된 발주를 수정하면 PURCHASE_ORDER_INVALID_STATUS")
+    void revise_cancelled() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.cancel("HQ001", NOW, "공급사 단종");
+
+        assertError(() -> purchaseOrder.revise("WH-HQ-002", LocalDate.of(2026, 12, 20), "변경", null),
+                ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+    }
+
+    @Test
+    @DisplayName("품목이 비었거나 같은 SKU가 두 줄이면 INVALID_REQUEST이고 기존 품목은 그대로다")
+    void revise_invalidLines() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        assertError(() -> purchaseOrder.revise("WH-HQ-001", LocalDate.of(2026, 12, 11), null, List.of()),
+                ErrorCode.INVALID_REQUEST);
+        assertError(() -> purchaseOrder.revise("WH-HQ-001", LocalDate.of(2026, 12, 11), null, List.of(
+                        new DraftLine("OF-002", "오일 필터", new BigDecimal("8500"), 1),
+                        new DraftLine("OF-002", "오일 필터", new BigDecimal("8500"), 2))),
+                ErrorCode.INVALID_REQUEST);
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getSku)
+                .containsExactly("BP-001");
+    }
+
+    @Test
+    @DisplayName("새 품목 중 수량이 잘못되면 INVALID_REQUEST이고 헤더와 기존 품목 모두 그대로다")
+    void revise_invalidQuantityKeepsOriginal() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        assertError(() -> purchaseOrder.revise("WH-HQ-002", LocalDate.of(2026, 12, 20), "변경", List.of(
+                        new DraftLine("OF-002", "오일 필터", new BigDecimal("8500"), 2),
+                        new DraftLine("SP-003", "점화 플러그", new BigDecimal("12000"), 0))),
+                ErrorCode.INVALID_REQUEST);
+        assertThat(purchaseOrder.getTargetWarehouseCode()).isEqualTo("WH-HQ-001");
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getSku)
+                .containsExactly("BP-001");
+        assertThat(purchaseOrder.getTotalAmount()).isEqualByComparingTo("320000");
+    }
+
     private PurchaseOrder draft(List<DraftLine> lines) {
         return PurchaseOrder.draft("PO-2026-0007", vendor, "WH-HQ-001", LocalDate.of(2026, 12, 11),
                 "긴급 보충", "HQ002", "박철수", NOW, lines);
