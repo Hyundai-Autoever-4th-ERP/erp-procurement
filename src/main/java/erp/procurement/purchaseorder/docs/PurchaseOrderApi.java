@@ -8,6 +8,7 @@ import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
@@ -27,6 +28,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -36,7 +38,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.time.LocalDate;
 
 // 구매 발주 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
-@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회·확정·취소 API")
+@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회·초안 수정·확정·취소 API")
 @RequestMapping("/api/v1/purchase-orders")
 public interface PurchaseOrderApi {
 
@@ -185,6 +187,65 @@ public interface PurchaseOrderApi {
                             examples = @ExampleObject(value = CREATE_REQUEST)))
             @Valid @RequestBody PurchaseOrderCreateRequest request);
 
+    @Operation(summary = "구매 발주 초안 수정", description = """
+            작성 중(`DRAFT`) 발주의 헤더와 품목을 고칩니다. (화면 PO-02)
+
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - `DRAFT` 상태만 수정할 수 있습니다. 확정 후에는 취소하고 다시 작성합니다.
+            - **보낸 필드만 바뀝니다.** 보내지 않은 필드는 그대로입니다. 바꿀 값이 하나도 없으면 400입니다.
+            - `note`에 빈 문자열(`""`)을 보내면 비고를 지웁니다.
+            - `lines`를 보내면 품목 전체를 교체하고, 라인 번호를 1부터 다시 매기고, 총액을 다시 계산합니다.
+            - 이미 있던 SKU는 **작성 시점 부품명·단가**를 그대로 쓰고 수량만 바뀝니다. 새로 추가한 SKU만 부품 정보에서 **지금 값**을 가져옵니다.
+            - 공급사는 바꿀 수 없습니다. 공급사를 바꾸려면 취소하고 다시 작성합니다.
+            - 같은 발주를 동시에 수정·확정·취소하면 먼저 처리된 요청만 성공합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 발주 상세 반환)", useReturnTypeSchema = true,
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = UPDATE_RESPONSE)))
+    @ApiResponse(responseCode = "400", description = """
+            요청 값 오류
+            - 바꿀 값이 하나도 없음 (`{}`)
+            - 도착 예정일이 오늘보다 이전
+            - 입고 창고가 공백, 비고 500자 초과
+            - 품목 0개 또는 100개 초과, 수량 1 미만, 같은 SKU가 두 줄
+            - JSON 형식 오류
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = INVALID_REQUEST)))
+    @ApiResponse(responseCode = "404", description = "발주 또는 새로 추가한 부품이 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "발주 없음", value = PURCHASE_ORDER_NOT_FOUND),
+                            @ExampleObject(name = "부품 없음", value = ITEM_NOT_FOUND)
+                    }))
+    @ApiResponse(responseCode = "409", description = """
+            수정할 수 없음
+            - 발주가 `DRAFT`가 아님 (확정, 입고 완료, 취소)
+            - 새로 추가한 부품이 거래 중단
+            - 다른 요청이 먼저 이 발주를 바꿈 (새로고침 후 다시 시도)
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "수정할 수 없는 상태", value = PURCHASE_ORDER_INVALID_STATUS),
+                            @ExampleObject(name = "거래 중단 부품", value = ITEM_INACTIVE),
+                            @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
+                    }))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @PatchMapping("/{poNumber}")
+    ApiResult<PurchaseOrderDetailResponse> updatePurchaseOrder(
+            @Parameter(description = "발주번호", example = "PO-2026-0005")
+            @PathVariable("poNumber") String poNumber,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderUpdateRequest.class),
+                            examples = @ExampleObject(value = UPDATE_REQUEST)))
+            @Valid @RequestBody PurchaseOrderUpdateRequest request);
+
     @Operation(summary = "구매 발주 확정", description = """
             작성 중(`DRAFT`) 발주를 확정(`CONFIRMED`)합니다. 확정된 발주는 공급사에 전달되어 입고를 기다립니다. (화면 PO-03)
 
@@ -290,6 +351,17 @@ public interface PurchaseOrderApi {
     String CANCEL_REQUEST = """
             {
               "reason": "공급사 단종으로 발주 취소"
+            }""";
+
+    String UPDATE_REQUEST = """
+            {
+              "expectedArrival": "2026-12-18",
+              "note": "점화코일 수량 조정",
+              "lines": [
+                { "sku": "SPK-PLG-IRD-04", "quantity": 40 },
+                { "sku": "IGN-COIL-V6-01", "quantity": 10 },
+                { "sku": "OIL-FLT-001", "quantity": 20 }
+              ]
             }""";
 
     // 정상 응답 예시
@@ -532,6 +604,61 @@ public interface PurchaseOrderApi {
                     "quantity": 20,
                     "receivedQuantity": 0,
                     "lineAmount": 1360000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
+    String UPDATE_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0005",
+                "vendorCode": "VD-003",
+                "vendorName": "한라엔진부품",
+                "targetWarehouseCode": "WH-HQ-003",
+                "status": "DRAFT",
+                "expectedArrival": "2026-12-18",
+                "totalAmount": 1634000.00,
+                "note": "점화코일 수량 조정",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-12-05T09:30:00",
+                "confirmedBy": null,
+                "confirmedAt": null,
+                "receivedBy": null,
+                "receivedAt": null,
+                "cancelledAt": null,
+                "cancelledBy": null,
+                "cancelReason": null,
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "SPK-PLG-IRD-04",
+                    "name": "스파크플러그 이리듐 4P",
+                    "unitPrice": 28000.00,
+                    "quantity": 40,
+                    "receivedQuantity": 0,
+                    "lineAmount": 1120000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "IGN-COIL-V6-01",
+                    "name": "점화코일 V6 엔진용",
+                    "unitPrice": 45000.00,
+                    "quantity": 10,
+                    "receivedQuantity": 0,
+                    "lineAmount": 450000.00
+                  },
+                  {
+                    "lineNo": 3,
+                    "sku": "OIL-FLT-001",
+                    "name": "오일필터",
+                    "unitPrice": 3200.00,
+                    "quantity": 20,
+                    "receivedQuantity": 0,
+                    "lineAmount": 64000.00
                   }
                 ]
               },

@@ -7,11 +7,8 @@ import erp.procurement.common.error.ErrorCode;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderLineRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderSearchCondition;
-import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
-import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
-import erp.procurement.purchaseorder.dto.response.PurchaseOrderListResponse;
-import erp.procurement.purchaseorder.dto.response.PurchaseOrderSummaryResponse;
-import erp.procurement.purchaseorder.dto.response.StatusCounts;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
+import erp.procurement.purchaseorder.dto.response.*;
 import erp.procurement.vendor.Vendor;
 import erp.procurement.vendor.VendorRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +28,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -131,6 +130,34 @@ public class PurchaseOrderService {
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
+    // 초안 수정: 보낸 값만 바꾸고, 품목을 보내면 통째로 바꾼다
+    // 이미 있던 SKU는 작성 시점 부품명·단가를 그대로 쓰고, 새 SKU만 지금 Item 값을 복사한다
+    @Transactional
+    public PurchaseOrderDetailResponse updatePurchaseOrder(String poNumber, PurchaseOrderUpdateRequest request) {
+        // 바꿀 값이 하나도 없으면 400
+        if (!request.hasChanges()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        // 도착 예정일을 바꾼다면 오늘(한국 시간) 이후만
+        if (request.expectedArrival() != null && request.expectedArrival().isBefore(LocalDate.now(BUSINESS_ZONE))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+
+        PurchaseOrder purchaseOrder = findDetail(poNumber);
+        // Item을 부르기 전에 상태부터 확인한다 (확정된 발주에 없는 SKU를 보내도 404가 아니라 409가 나오게)
+        if (purchaseOrder.getStatus() != PurchaseOrderStatus.DRAFT) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+
+        List<DraftLine> draftLines = request.lines() == null ? null : toRevisedLines(purchaseOrder, request.lines());
+        purchaseOrder.revise(
+                request.targetWarehouseCode() != null ? request.targetWarehouseCode() : purchaseOrder.getTargetWarehouseCode(),
+                request.expectedArrival() != null ? request.expectedArrival() : purchaseOrder.getExpectedArrival(),
+                toNote(request.note(), purchaseOrder.getNote()),
+                draftLines);
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
     // 확정: DRAFT → CONFIRMED (확정자는 로그인 사용자, 확정 시각은 지금)
     // 같은 발주를 동시에 확정·취소하면 @Version 때문에 먼저 커밋한 쪽만 성공하고, 나머지는 커밋 시점에 409
     @Transactional
@@ -205,16 +232,51 @@ public class PurchaseOrderService {
 
         List<DraftLine> draftLines = new ArrayList<>();
         for (PurchaseOrderLineRequest line : lines) {
-            ItemInfo item = items.get(line.sku());
-            if (item == null) {
-                throw new BusinessException(ErrorCode.ITEM_NOT_FOUND);
-            }
-            if (!item.active()) {
-                throw new BusinessException(ErrorCode.ITEM_INACTIVE);
-            }
-            draftLines.add(new DraftLine(item.sku(), item.name(), item.unitPrice(), line.quantity()));
+            draftLines.add(toDraftLine(items.get(line.sku()), line));
         }
         return draftLines;
+    }
+
+    // 수정 요청 품목 → 작성 재료 (이미 있던 SKU는 기존 스냅샷, 새 SKU만 Item에서 조회)
+    private List<DraftLine> toRevisedLines(PurchaseOrder purchaseOrder, List<PurchaseOrderLineRequest> lines) {
+        Map<String, PurchaseOrderLine> currentLines = purchaseOrder.getLines().stream()
+                .collect(Collectors.toMap(PurchaseOrderLine::getSku, Function.identity()));
+        List<String> newSkus = lines.stream()
+                .map(PurchaseOrderLineRequest::sku)
+                .filter(sku -> !currentLines.containsKey(sku))
+                .toList();
+        Map<String, ItemInfo> newItems = newSkus.isEmpty() ? Map.of() : itemClient.findBySkus(newSkus);
+
+        List<DraftLine> draftLines = new ArrayList<>();
+        for (PurchaseOrderLineRequest line : lines) {
+            PurchaseOrderLine current = currentLines.get(line.sku());
+            if (current != null) {
+                draftLines.add(new DraftLine(current.getSku(), current.getNameSnapshot(),
+                        current.getUnitPriceSnapshot(), line.quantity()));
+            } else {
+                draftLines.add(toDraftLine(newItems.get(line.sku()), line));
+            }
+        }
+        return draftLines;
+    }
+
+    // Item 부품 하나 → 작성 재료 (없으면 404, 거래 중단이면 409)
+    private DraftLine toDraftLine(ItemInfo item, PurchaseOrderLineRequest line) {
+        if (item == null) {
+            throw new BusinessException(ErrorCode.ITEM_NOT_FOUND);
+        }
+        if (!item.active()) {
+            throw new BusinessException(ErrorCode.ITEM_INACTIVE);
+        }
+        return new DraftLine(item.sku(), item.name(), item.unitPrice(), line.quantity());
+    }
+
+    // 비고: 보내지 않으면(null) 그대로, 빈 문자열이면 삭제
+    private String toNote(String requested, String current) {
+        if (requested == null) {
+            return current;
+        }
+        return requested.isBlank() ? null : requested;
     }
 
     // 올해 발주번호 중 가장 큰 순번 + 1 (올해 첫 발주면 0001)
