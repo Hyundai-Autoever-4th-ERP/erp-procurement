@@ -233,4 +233,12 @@ class VendorApiIntegrationTest {
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.error.code").value("METHOD_NOT_ALLOWED"));
     }
+
+    @Test
+    @DisplayName("지원하지 않는 Content-Type이면 415와 UNSUPPORTED_MEDIA_TYPE을 반환한다")
+    void unsupportedContentType_unsupportedMediaType() throws Exception {
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.TEXT_PLAIN).content("{\"code\":\"VD-901\",\"name\":\"형식테스트\"}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.error.code").value("UNSUPPORTED_MEDIA_TYPE"));
+    }
 }
