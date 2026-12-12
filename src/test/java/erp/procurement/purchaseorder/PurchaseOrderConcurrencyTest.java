@@ -73,7 +73,7 @@ class PurchaseOrderConcurrencyTest {
     }
 
     @Test
-    @DisplayName("확정 중 취소가 먼저 커밋되면 확정은 충돌로 실패하고 취소가 유지된다")
+    @DisplayName("잠금 없이 읽은 뒤 다른 요청이 먼저 취소를 커밋하면, 확정은 커밋할 때 @Version 검사로 실패하고 취소가 유지된다")
     void confirm_conflictsWithCancel() {
         TransactionTemplate requestA = new TransactionTemplate(transactionManager);
         TransactionTemplate requestB = new TransactionTemplate(transactionManager);

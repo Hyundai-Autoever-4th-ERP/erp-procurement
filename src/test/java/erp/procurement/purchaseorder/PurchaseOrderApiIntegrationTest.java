@@ -746,6 +746,24 @@ class PurchaseOrderApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("확정 응답의 버전은 저장된 버전과 같고, 그 버전으로 이어서 취소할 수 있다")
+    void cancel_withConfirmResponseVersion() throws Exception {
+        givenOrders();
+
+        String response = mockMvc.perform(confirm("PO-TEST-0001", 0))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long newVersion = ((Number) JsonPath.read(response, "$.data.version")).longValue();
+        assertThat(savedRow("PO-TEST-0001")).containsEntry("version", newVersion);
+
+        mockMvc.perform(cancel("PO-TEST-0001", """
+                        {"version": %d, "reason": "공급사 단종"}
+                        """.formatted(newVersion)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+    }
+
+    @Test
     @DisplayName("화면을 연 뒤 다른 직원이 수정했으면 이전 버전으로 확정할 수 없어 409이고 DRAFT로 남는다")
     void confirm_staleVersion() throws Exception {
         givenOrders();
