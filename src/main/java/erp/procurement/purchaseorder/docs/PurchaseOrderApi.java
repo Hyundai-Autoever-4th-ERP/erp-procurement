@@ -7,6 +7,7 @@ import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderConfirmRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
@@ -283,7 +284,12 @@ public interface PurchaseOrderApi {
     ApiResult<PurchaseOrderDetailResponse> confirmPurchaseOrder(
             @Parameter(hidden = true) @CurrentUser AuthUser user,
             @Parameter(description = "발주번호", example = "PO-2026-0005")
-            @PathVariable("poNumber") String poNumber);
+            @PathVariable("poNumber") String poNumber,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderConfirmRequest.class),
+                            examples = @ExampleObject(value = CONFIRM_REQUEST)))
+            @Valid @RequestBody PurchaseOrderConfirmRequest request);
 
     @Operation(summary = "구매 발주 취소", description = """
             입고 전 발주를 취소(`CANCELLED`)합니다. (화면 PO-03)
@@ -346,6 +352,11 @@ public interface PurchaseOrderApi {
                 { "sku": "OIL-FLT-001", "quantity": 10 },
                 { "sku": "BRK-PAD-FR-001", "quantity": 2 }
               ]
+            }""";
+
+    String CONFIRM_REQUEST = """
+            {
+              "version": 0
             }""";
 
     String CANCEL_REQUEST = """

@@ -438,7 +438,7 @@ class PurchaseOrderApiIntegrationTest {
     void confirm_draft() throws Exception {
         givenOrders();
 
-        mockMvc.perform(post(URL + "/PO-TEST-0001/confirm"))
+        mockMvc.perform(confirm("PO-TEST-0001", 0))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.poNumber").value("PO-TEST-0001"))
@@ -450,8 +450,8 @@ class PurchaseOrderApiIntegrationTest {
         Map<String, Object> row = savedRow("PO-TEST-0001");
         assertThat(row)
                 .containsEntry("status", "CONFIRMED")
-                .containsEntry("confirmed_by", "HQ002")
-                .containsEntry("version", 1L);
+                .containsEntry("confirmed_by", "HQ002");
+        assertThat((Long) row.get("version")).isPositive();
     }
 
     @ParameterizedTest
@@ -460,7 +460,7 @@ class PurchaseOrderApiIntegrationTest {
     void confirm_invalidStatus(String poNumber) throws Exception {
         givenOrders();
 
-        mockMvc.perform(post(URL + "/" + poNumber + "/confirm"))
+        mockMvc.perform(confirm(poNumber, 0))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
     }
@@ -471,7 +471,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
         jdbcTemplate.update("update vendors set active = false where code = ?", VENDOR_CODE);
 
-        mockMvc.perform(post(URL + "/PO-TEST-0001/confirm"))
+        mockMvc.perform(confirm("PO-TEST-0001", 0))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("VENDOR_INACTIVE"));
     }
@@ -479,7 +479,7 @@ class PurchaseOrderApiIntegrationTest {
     @Test
     @DisplayName("없는 발주를 확정하면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
     void confirm_notFound() throws Exception {
-        mockMvc.perform(post(URL + "/PO-NONE-9999/confirm"))
+        mockMvc.perform(confirm("PO-NONE-9999", 0))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
     }
@@ -491,7 +491,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
 
         mockMvc.perform(cancel(poNumber, """
-                        {"reason": "공급사 단종으로 발주 취소"}
+                        {"version": 0, "reason": "공급사 단종으로 발주 취소"}
                         """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.poNumber").value(poNumber))
@@ -504,8 +504,8 @@ class PurchaseOrderApiIntegrationTest {
         assertThat(row)
                 .containsEntry("status", "CANCELLED")
                 .containsEntry("cancelled_by", "HQ002")
-                .containsEntry("cancel_reason", "공급사 단종으로 발주 취소")
-                .containsEntry("version", 1L);
+                .containsEntry("cancel_reason", "공급사 단종으로 발주 취소");
+        assertThat((Long) row.get("version")).isPositive();
         assertThat(row.get("cancelled_at")).isNotNull();
     }
 
@@ -516,7 +516,7 @@ class PurchaseOrderApiIntegrationTest {
         String reason = "가".repeat(200);
 
         mockMvc.perform(cancel("PO-TEST-0001", """
-                        {"reason": "%s"}
+                        {"version": 0, "reason": "%s"}
                         """.formatted(reason)))
                 .andExpect(status().isOk());
 
@@ -530,7 +530,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
 
         mockMvc.perform(cancel(poNumber, """
-                        {"reason": "중복 요청"}
+                        {"version": 0, "reason": "중복 요청"}
                         """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
@@ -549,13 +549,16 @@ class PurchaseOrderApiIntegrationTest {
 
     static Stream<Arguments> invalidCancelRequests() {
         return Stream.of(
-                Arguments.of("사유 없음", "{}"),
+                Arguments.of("사유 없음", """
+                        {"version": 0}"""),
                 Arguments.of("빈 사유", """
-                        {"reason": ""}"""),
+                        {"version": 0, "reason": ""}"""),
                 Arguments.of("공백 사유", """
-                        {"reason": "   "}"""),
+                        {"version": 0, "reason": "   "}"""),
                 Arguments.of("사유 201자", """
-                        {"reason": "%s"}""".formatted("가".repeat(201))),
+                        {"version": 0, "reason": "%s"}""".formatted("가".repeat(201))),
+                Arguments.of("버전 없음", """
+                        {"reason": "공급사 단종"}"""),
                 Arguments.of("본문 없음", "")
         );
     }
@@ -564,7 +567,7 @@ class PurchaseOrderApiIntegrationTest {
     @DisplayName("없는 발주를 취소하면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
     void cancel_notFound() throws Exception {
         mockMvc.perform(cancel("PO-NONE-9999", """
-                        {"reason": "공급사 단종"}
+                        {"version": 0, "reason": "공급사 단종"}
                         """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
@@ -577,7 +580,7 @@ class PurchaseOrderApiIntegrationTest {
         LocalDate newArrival = today.plusDays(14);
 
         mockMvc.perform(update("PO-TEST-0001", """
-                        {"expectedArrival": "%s", "note": "납기 조정"}
+                        {"version": 0, "expectedArrival": "%s", "note": "납기 조정"}
                         """.formatted(newArrival)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
@@ -594,7 +597,7 @@ class PurchaseOrderApiIntegrationTest {
         givenDraftWithLines();
 
         mockMvc.perform(update("PO-TEST-0001", """
-                        {"lines": [{"sku": "OIL-FLT-001", "quantity": 10}, {"sku": "BRK-PAD-FR-001", "quantity": 2}]}
+                        {"version": 0, "lines": [{"sku": "OIL-FLT-001", "quantity": 10}, {"sku": "BRK-PAD-FR-001", "quantity": 2}]}
                         """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.lines.length()").value(2))
@@ -612,7 +615,7 @@ class PurchaseOrderApiIntegrationTest {
         assertThat(lines).extracting(row -> row.get("line_no")).containsExactly(1, 2);
         assertThat(lines).extracting(row -> row.get("sku")).containsExactly("OIL-FLT-001", "BRK-PAD-FR-001");
         assertThat((BigDecimal) lines.get(0).get("unit_price_snapshot")).isEqualByComparingTo("1000");
-        assertThat(savedRow("PO-TEST-0001")).containsEntry("version", 1L);
+        assertThat((Long) savedRow("PO-TEST-0001").get("version")).isPositive();
     }
 
     @Test
@@ -621,7 +624,7 @@ class PurchaseOrderApiIntegrationTest {
         givenDraftWithLines();
 
         mockMvc.perform(update("PO-TEST-0001", """
-                        {"lines": [{"sku": "AIR-FLT-002", "quantity": 4}]}
+                        {"version": 0, "lines": [{"sku": "AIR-FLT-002", "quantity": 4}]}
                         """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.lines.length()").value(1))
@@ -640,7 +643,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
 
         mockMvc.perform(update("PO-TEST-0001", """
-                        {"note": ""}
+                        {"version": 0, "note": ""}
                         """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.note").value(nullValue()));
@@ -653,7 +656,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
 
         mockMvc.perform(update(poNumber, """
-                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}]}
+                        {"version": 0, "lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}]}
                         """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
@@ -665,7 +668,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
 
         mockMvc.perform(update("PO-TEST-0001", """
-                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}]}
+                        {"version": 0, "lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}]}
                         """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("ITEM_NOT_FOUND"));
@@ -677,7 +680,7 @@ class PurchaseOrderApiIntegrationTest {
         givenOrders();
 
         mockMvc.perform(update("PO-TEST-0001", """
-                        {"lines": [{"sku": "WPR-BLD-22", "quantity": 1}]}
+                        {"version": 0, "lines": [{"sku": "WPR-BLD-22", "quantity": 1}]}
                         """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("ITEM_INACTIVE"));
@@ -687,10 +690,105 @@ class PurchaseOrderApiIntegrationTest {
     @DisplayName("없는 발주를 수정하면 404와 PURCHASE_ORDER_NOT_FOUND를 반환한다")
     void update_notFound() throws Exception {
         mockMvc.perform(update("PO-NONE-9999", """
-                        {"note": "변경"}
+                        {"version": 0, "note": "변경"}
                         """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("상세 조회 응답에 발주 버전이 담긴다")
+    void detail_version() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(get(URL + "/PO-TEST-0001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.version").value(0));
+    }
+
+    @Test
+    @DisplayName("다른 직원이 먼저 품목을 저장한 뒤 이전 화면의 버전으로 저장하면 409와 CONCURRENT_MODIFICATION을 반환하고, 먼저 저장한 품목은 그대로 남는다")
+    void update_staleVersion() throws Exception {
+        givenDraftWithLines();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"version": 0, "lines": [{"sku": "OIL-FLT-001", "quantity": 3}, {"sku": "AIR-FLT-002", "quantity": 1}, {"sku": "BRK-PAD-FR-001", "quantity": 2}]}
+                        """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"version": 0, "lines": [{"sku": "OIL-FLT-001", "quantity": 5}]}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
+
+        assertThat(savedLines("PO-TEST-0001")).extracting(row -> row.get("sku"))
+                .containsExactly("OIL-FLT-001", "AIR-FLT-002", "BRK-PAD-FR-001");
+    }
+
+    @Test
+    @DisplayName("응답의 새 버전으로 이어서 수정할 수 있다")
+    void update_chainWithResponseVersion() throws Exception {
+        givenOrders();
+
+        String response = mockMvc.perform(update("PO-TEST-0001", """
+                        {"version": 0, "note": "첫 번째 저장"}
+                        """))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long newVersion = ((Number) JsonPath.read(response, "$.data.version")).longValue();
+
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"version": %d, "note": "두 번째 저장"}
+                        """.formatted(newVersion)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.note").value("두 번째 저장"));
+    }
+
+    @Test
+    @DisplayName("화면을 연 뒤 다른 직원이 수정했으면 이전 버전으로 확정할 수 없어 409이고 DRAFT로 남는다")
+    void confirm_staleVersion() throws Exception {
+        givenOrders();
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"version": 0, "note": "수량 확인 중"}
+                        """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(confirm("PO-TEST-0001", 0))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
+
+        assertThat(savedRow("PO-TEST-0001")).containsEntry("status", "DRAFT");
+    }
+
+    @Test
+    @DisplayName("화면을 연 뒤 다른 직원이 수정했으면 이전 버전으로 취소할 수 없어 409이고 DRAFT로 남는다")
+    void cancel_staleVersion() throws Exception {
+        givenOrders();
+        mockMvc.perform(update("PO-TEST-0001", """
+                        {"version": 0, "note": "곧 확정"}
+                        """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(cancel("PO-TEST-0001", """
+                        {"version": 0, "reason": "필요 없음"}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
+
+        assertThat(savedRow("PO-TEST-0001")).containsEntry("status", "DRAFT");
+    }
+
+    @Test
+    @DisplayName("버전 없이 확정하면 400과 INVALID_REQUEST를 반환한다")
+    void confirm_missingVersion() throws Exception {
+        givenOrders();
+
+        mockMvc.perform(post(URL + "/PO-TEST-0001/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -706,25 +804,28 @@ class PurchaseOrderApiIntegrationTest {
 
     static Stream<Arguments> invalidUpdateRequests() {
         return Stream.of(
-                Arguments.of("바꿀 값 없음", "{}"),
+                Arguments.of("버전 없음", """
+                        {"note": "변경"}"""),
+                Arguments.of("바꿀 값 없음", """
+                        {"version": 0}"""),
                 Arguments.of("도착 예정일이 어제", """
-                        {"expectedArrival": "%s"}""".formatted(LocalDate.now(BUSINESS_ZONE).minusDays(1))),
+                        {"version": 0, "expectedArrival": "%s"}""".formatted(LocalDate.now(BUSINESS_ZONE).minusDays(1))),
                 Arguments.of("입고 창고 공백", """
-                        {"targetWarehouseCode": "   "}"""),
+                        {"version": 0, "targetWarehouseCode": "   "}"""),
                 Arguments.of("비고 501자", """
-                        {"note": "%s"}""".formatted("가".repeat(501))),
+                        {"version": 0, "note": "%s"}""".formatted("가".repeat(501))),
                 Arguments.of("품목 0개", """
-                        {"lines": []}"""),
+                        {"version": 0, "lines": []}"""),
                 Arguments.of("품목에 null", """
-                        {"lines": [null]}"""),
+                        {"version": 0, "lines": [null]}"""),
                 Arguments.of("수량 0", """
-                        {"lines": [{"sku": "OIL-FLT-001", "quantity": 0}]}"""),
+                        {"version": 0, "lines": [{"sku": "OIL-FLT-001", "quantity": 0}]}"""),
                 Arguments.of("같은 SKU 두 줄", """
-                        {"lines": [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]}"""),
+                        {"version": 0, "lines": [{"sku": "OIL-FLT-001", "quantity": 1}, {"sku": "OIL-FLT-001", "quantity": 2}]}"""),
                 Arguments.of("없는 SKU 두 줄", """
-                        {"lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}, {"sku": "NO-SUCH-SKU", "quantity": 2}]}"""),
+                        {"version": 0, "lines": [{"sku": "NO-SUCH-SKU", "quantity": 1}, {"sku": "NO-SUCH-SKU", "quantity": 2}]}"""),
                 Arguments.of("거래 중단 SKU 두 줄", """
-                        {"lines": [{"sku": "WPR-BLD-22", "quantity": 1}, {"sku": "WPR-BLD-22", "quantity": 2}]}"""),
+                        {"version": 0, "lines": [{"sku": "WPR-BLD-22", "quantity": 1}, {"sku": "WPR-BLD-22", "quantity": 2}]}"""),
                 Arguments.of("JSON 형식 오류", "{")
         );
     }
@@ -780,6 +881,13 @@ class PurchaseOrderApiIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, TestTokens.bearer("HQ_MANAGER"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body);
+    }
+
+    private MockHttpServletRequestBuilder confirm(String poNumber, long version) {
+        return post(URL + "/" + poNumber + "/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version": %d}""".formatted(version));
     }
 
     private Map<String, Object> savedRow(String poNumber) {
