@@ -7,6 +7,7 @@ import erp.procurement.common.auth.Role;
 import erp.procurement.common.response.ApiResult;
 import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderConfirmRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
@@ -119,6 +120,7 @@ public interface PurchaseOrderApi {
             - 품목은 라인 번호 순서입니다.
             - 품목의 부품명·단가는 **작성 시점** 값입니다. 이후 부품 마스터의 이름·단가가 바뀌어도 그대로입니다.
             - 확정·입고·취소 정보는 해당 단계 전이면 `null`입니다.
+            - `version`은 수정·확정·취소할 때 그대로 보내야 하는 값입니다. 화면을 열 때 받아 두세요.
             """)
     @ApiResponse(responseCode = "200", description = "조회 성공", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
@@ -199,14 +201,17 @@ public interface PurchaseOrderApi {
             - `lines`를 보내면 품목 전체를 교체하고, 라인 번호를 1부터 다시 매기고, 총액을 다시 계산합니다.
             - 이미 있던 SKU는 **작성 시점 부품명·단가**를 그대로 쓰고 수량만 바뀝니다. 새로 추가한 SKU만 부품 정보에서 **지금 값**을 가져옵니다.
             - 공급사는 바꿀 수 없습니다. 공급사를 바꾸려면 취소하고 다시 작성합니다.
-            - 같은 발주를 동시에 수정·확정·취소하면 먼저 처리된 요청만 성공합니다.
+            - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다. 이때는 입력값을 유지한 채 상세를 다시 조회하고, 새 버전으로 다시 저장합니다.
+            - 성공하면 응답의 새 `version`으로 바꿔 두고 다음 요청에 사용합니다.
+            - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
     @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 발주 상세 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = UPDATE_RESPONSE)))
     @ApiResponse(responseCode = "400", description = """
             요청 값 오류
-            - 바꿀 값이 하나도 없음 (`{}`)
+            - `version` 누락
+            - 버전 말고 바꿀 값이 하나도 없음 (`{"version": 0}`)
             - 도착 예정일이 오늘보다 이전
             - 입고 창고가 공백, 비고 500자 초과
             - 품목 0개 또는 100개 초과, 수량 1 미만, 같은 SKU가 두 줄
@@ -226,7 +231,7 @@ public interface PurchaseOrderApi {
             수정할 수 없음
             - 발주가 `DRAFT`가 아님 (확정, 입고 완료, 취소)
             - 새로 추가한 부품이 거래 중단
-            - 다른 요청이 먼저 이 발주를 바꿈 (새로고침 후 다시 시도)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치, 다시 조회 후 새 버전으로 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
@@ -255,12 +260,20 @@ public interface PurchaseOrderApi {
             - `DRAFT` 상태만 확정할 수 있습니다.
             - 공급사가 거래 중단 상태면 확정할 수 없습니다.
             - 확정자는 로그인 사용자, 확정 시각은 요청 시각(한국 시간)입니다.
-            - 요청 본문은 없습니다.
-            - 같은 발주를 동시에 확정·취소하면 먼저 처리된 요청만 성공합니다.
+            - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다. 내가 확인하지 않은 내용이 확정되지 않게 하기 위해서입니다.
+            - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
     @ApiResponse(responseCode = "200", description = "확정 성공 (확정된 발주 상세 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
                     examples = @ExampleObject(value = CONFIRM_RESPONSE)))
+    @ApiResponse(responseCode = "400", description = """
+            요청 값 오류
+            - `version` 누락
+            - 요청 본문 없음, JSON 형식 오류
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = INVALID_REQUEST)))
     @ApiResponse(responseCode = "404", description = "해당 발주번호의 발주가 없음",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
@@ -269,7 +282,7 @@ public interface PurchaseOrderApi {
             확정할 수 없음
             - 발주가 `DRAFT`가 아님 (이미 확정, 입고 완료, 취소)
             - 공급사가 거래 중단 상태
-            - 다른 요청이 먼저 이 발주를 바꿈 (새로고침 후 다시 시도)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치, 다시 조회 후 새 버전으로 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
@@ -283,7 +296,12 @@ public interface PurchaseOrderApi {
     ApiResult<PurchaseOrderDetailResponse> confirmPurchaseOrder(
             @Parameter(hidden = true) @CurrentUser AuthUser user,
             @Parameter(description = "발주번호", example = "PO-2026-0005")
-            @PathVariable("poNumber") String poNumber);
+            @PathVariable("poNumber") String poNumber,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderConfirmRequest.class),
+                            examples = @ExampleObject(value = CONFIRM_REQUEST)))
+            @Valid @RequestBody PurchaseOrderConfirmRequest request);
 
     @Operation(summary = "구매 발주 취소", description = """
             입고 전 발주를 취소(`CANCELLED`)합니다. (화면 PO-03)
@@ -295,7 +313,8 @@ public interface PurchaseOrderApi {
             - 취소 사유는 필수입니다. (공백 불가, 200자 이하)
             - 취소자는 로그인 사용자, 취소 시각은 요청 시각(한국 시간)입니다.
             - 입고 전이므로 재고에는 영향이 없습니다.
-            - 같은 발주를 동시에 확정·취소하면 먼저 처리된 요청만 성공합니다.
+            - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다.
+            - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
     @ApiResponse(responseCode = "200", description = "취소 성공 (취소된 발주 상세 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
@@ -303,6 +322,7 @@ public interface PurchaseOrderApi {
     @ApiResponse(responseCode = "400", description = """
             요청 값 오류
             - 취소 사유 누락, 공백, 200자 초과
+            - `version` 누락
             - 요청 본문 없음, JSON 형식 오류
             """,
             content = @Content(mediaType = "application/json",
@@ -315,7 +335,7 @@ public interface PurchaseOrderApi {
     @ApiResponse(responseCode = "409", description = """
             취소할 수 없음
             - 발주가 입고 완료(`RECEIVED`)되었거나 이미 취소됨
-            - 다른 요청이 먼저 이 발주를 바꿈 (새로고침 후 다시 시도)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치, 다시 조회 후 새 버전으로 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
@@ -348,13 +368,20 @@ public interface PurchaseOrderApi {
               ]
             }""";
 
+    String CONFIRM_REQUEST = """
+            {
+              "version": 0
+            }""";
+
     String CANCEL_REQUEST = """
             {
+              "version": 0,
               "reason": "공급사 단종으로 발주 취소"
             }""";
 
     String UPDATE_REQUEST = """
             {
+              "version": 0,
               "expectedArrival": "2026-12-18",
               "note": "점화코일 수량 조정",
               "lines": [
@@ -448,6 +475,7 @@ public interface PurchaseOrderApi {
                 "cancelledAt": null,
                 "cancelledBy": null,
                 "cancelReason": null,
+                "version": 2,
                 "lines": [
                   {
                     "lineNo": 1,
@@ -494,6 +522,7 @@ public interface PurchaseOrderApi {
                 "cancelledAt": null,
                 "cancelledBy": null,
                 "cancelReason": null,
+                "version": 0,
                 "lines": [
                   {
                     "lineNo": 1,
@@ -540,6 +569,7 @@ public interface PurchaseOrderApi {
                 "cancelledAt": null,
                 "cancelledBy": null,
                 "cancelReason": null,
+                "version": 2,
                 "lines": [
                   {
                     "lineNo": 1,
@@ -586,6 +616,7 @@ public interface PurchaseOrderApi {
                 "cancelledAt": "2026-12-06T10:20:00",
                 "cancelledBy": "HQ001",
                 "cancelReason": "공급사 단종으로 발주 취소",
+                "version": 2,
                 "lines": [
                   {
                     "lineNo": 1,
@@ -632,6 +663,7 @@ public interface PurchaseOrderApi {
                 "cancelledAt": null,
                 "cancelledBy": null,
                 "cancelReason": null,
+                "version": 2,
                 "lines": [
                   {
                     "lineNo": 1,

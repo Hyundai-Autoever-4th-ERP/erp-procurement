@@ -45,10 +45,10 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     @EntityGraph(attributePaths = {"vendor", "lines"})
     Optional<PurchaseOrder> findDetailByPoNumber(String poNumber);
 
-    // 초안 수정용 조회: 품목만 바뀌어 발주 행이 그대로여도 커밋 때 버전을 올린다
-    // (그래야 같은 순간의 확정·취소·수정과 충돌을 감지한다)
-    // 락은 발주에만 걸어야 해서 공급사·품목을 같이 가져오지 않는다 (품목에는 @Version이 없어서 같은 락을 걸 수 없음)
-    @Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)
+    // 수정·확정·취소용 조회: 행을 잠가(SELECT ... FOR UPDATE) 같은 발주를 동시에 바꾸는 요청은 앞 요청이 끝날 때까지 기다린다
+    // 화면을 열 때 받은 버전과의 비교·버전 올리기는 서비스가 한다
+    // 락은 발주에만 걸어야 해서 공급사·품목을 같이 가져오지 않는다 (응답을 만들 때 트랜잭션 안에서 지연 로딩)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PurchaseOrder> findForUpdateByPoNumber(String poNumber);
 
     // 해당 연도 발주번호 순번 중 가장 큰 값 (예: PO-2026-0007 → 7, 없으면 빈 값)

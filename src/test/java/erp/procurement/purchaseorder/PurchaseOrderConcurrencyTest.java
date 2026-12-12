@@ -1,5 +1,9 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.common.error.BusinessException;
+import erp.procurement.common.error.ErrorCode;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderLineRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,10 +16,17 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,7 +73,7 @@ class PurchaseOrderConcurrencyTest {
     }
 
     @Test
-    @DisplayName("확정 중 취소가 먼저 커밋되면 확정은 충돌로 실패하고 취소가 유지된다")
+    @DisplayName("잠금 없이 읽은 뒤 다른 요청이 먼저 취소를 커밋하면, 확정은 커밋할 때 @Version 검사로 실패하고 취소가 유지된다")
     void confirm_conflictsWithCancel() {
         TransactionTemplate requestA = new TransactionTemplate(transactionManager);
         TransactionTemplate requestB = new TransactionTemplate(transactionManager);
@@ -72,7 +83,7 @@ class PurchaseOrderConcurrencyTest {
             PurchaseOrder purchaseOrder = purchaseOrderRepository.findByPoNumber(PO_NUMBER).orElseThrow();
 
             requestB.executeWithoutResult(inner ->
-                    purchaseOrderService.cancelPurchaseOrder(PO_NUMBER, "HQ001", "공급사 단종"));
+                    purchaseOrderService.cancelPurchaseOrder(PO_NUMBER, 0L, "HQ001", "공급사 단종"));
 
             purchaseOrder.confirm("HQ002", LocalDateTime.now());
         })).isInstanceOf(OptimisticLockingFailureException.class);
@@ -88,31 +99,58 @@ class PurchaseOrderConcurrencyTest {
     }
 
     @Test
-    @DisplayName("초안 수정 중 확정이 먼저 커밋되면 품목만 바꾼 수정도 충돌로 실패한다")
-    void revise_conflictsWithConfirm() {
+    @DisplayName("같은 버전으로 품목 수정과 확정이 동시에 들어오면 하나만 성공하고, 품목만 바꾼 수정도 확정과 충돌한다")
+    void reviseAndConfirm_sameVersion() throws Exception {
         jdbcTemplate.update("""
                 insert into purchase_order_lines (purchase_order_id, line_no, sku, name_snapshot,
                                                   unit_price_snapshot, quantity)
                 values ((select id from purchase_orders where po_number = ?), 1, 'OIL-FLT-001', '오일필터', 1000, 2)
                 """, PO_NUMBER);
         jdbcTemplate.update("update purchase_orders set total_amount = 2000 where po_number = ?", PO_NUMBER);
-        TransactionTemplate requestA = new TransactionTemplate(transactionManager);
-        TransactionTemplate requestB = new TransactionTemplate(transactionManager);
-        requestB.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        PurchaseOrderUpdateRequest revise = new PurchaseOrderUpdateRequest(
+                0L, null, null, null, List.of(new PurchaseOrderLineRequest("AIR-FLT-002", 1)));
 
-        assertThatThrownBy(() -> requestA.executeWithoutResult(status -> {
-            PurchaseOrder purchaseOrder = purchaseOrderRepository.findForUpdateByPoNumber(PO_NUMBER).orElseThrow();
+        List<Throwable> failures = runTogether(
+                () -> purchaseOrderService.updatePurchaseOrder(PO_NUMBER, revise),
+                () -> purchaseOrderService.confirmPurchaseOrder(PO_NUMBER, 0L, "HQ001"));
 
-            requestB.executeWithoutResult(inner -> purchaseOrderService.confirmPurchaseOrder(PO_NUMBER, "HQ001"));
-
-            purchaseOrder.revise(purchaseOrder.getTargetWarehouseCode(), purchaseOrder.getExpectedArrival(),
-                    purchaseOrder.getNote(), List.of(new DraftLine("AIR-FLT-002", "에어필터", new BigDecimal("2000"), 1)));
-        })).isInstanceOf(OptimisticLockingFailureException.class);
-
-        Map<String, Object> line = jdbcTemplate.queryForMap("""
-                select sku from purchase_order_lines
-                where purchase_order_id = (select id from purchase_orders where po_number = ?)
+        assertThat(failures).singleElement()
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.CONCURRENT_MODIFICATION);
+        Map<String, Object> row = jdbcTemplate.queryForMap("""
+                select po.status, l.sku
+                from purchase_orders po join purchase_order_lines l on l.purchase_order_id = po.id
+                where po.po_number = ?
                 """, PO_NUMBER);
-        assertThat(line).containsEntry("sku", "OIL-FLT-001");
+        assertThat(row).satisfiesAnyOf(
+                saved -> assertThat(saved).containsEntry("status", "CONFIRMED").containsEntry("sku", "OIL-FLT-001"),
+                saved -> assertThat(saved).containsEntry("status", "DRAFT").containsEntry("sku", "AIR-FLT-002"));
+    }
+
+    private List<Throwable> runTogether(Callable<?>... requests) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(requests.length);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<?>> results = new ArrayList<>();
+            for (Callable<?> request : requests) {
+                results.add(executor.submit(() -> {
+                    start.await();
+                    return request.call();
+                }));
+            }
+            start.countDown();
+
+            List<Throwable> failures = new ArrayList<>();
+            for (Future<?> result : results) {
+                try {
+                    result.get(10, TimeUnit.SECONDS);
+                } catch (ExecutionException e) {
+                    failures.add(e.getCause());
+                }
+            }
+            return failures;
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }
