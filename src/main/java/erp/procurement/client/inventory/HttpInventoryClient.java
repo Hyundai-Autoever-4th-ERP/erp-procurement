@@ -39,7 +39,7 @@ public class HttpInventoryClient implements InventoryClient {
     }
 
     // POST /internal/inventory/inbounds (201 처음 반영, 200 이미 처리된 번호 → 둘 다 성공)
-    // 입고 창고 오류(400)는 409, 그 밖의 오류·타임아웃·연결 실패는 503
+    // 입고 창고 오류(400)는 409, 그 밖의 응답(200·201이 아닌 2xx·3xx 포함)·타임아웃·연결 실패는 503
     @Override
     public void inbound(String referenceNo, String warehouseCode, String performedBy, List<InboundItem> items) {
         try {
@@ -48,7 +48,7 @@ public class HttpInventoryClient implements InventoryClient {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new InboundRequest(referenceNo, warehouseCode, performedBy, items))
                     .retrieve()
-                    .onStatus(HttpStatusCode::isError, (request, response) -> {
+                    .onStatus(status -> !isSuccess(status), (request, response) -> {
                         String body = new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8);
                         if (response.getStatusCode().value() == 400 && body.contains(INVALID_INBOUND_WAREHOUSE)) {
                             throw new BusinessException(ErrorCode.INVALID_RECEIVING_WAREHOUSE);
@@ -59,6 +59,11 @@ public class HttpInventoryClient implements InventoryClient {
         } catch (RestClientException e) {
             throw new BusinessException(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE);
         }
+    }
+
+    // Inventory 입고 API가 약속한 성공 응답 (201 처음 반영, 200 이미 처리된 번호)
+    private static boolean isSuccess(HttpStatusCode status) {
+        return status.value() == 200 || status.value() == 201;
     }
 
     // Inventory 입고 요청 본문

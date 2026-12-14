@@ -127,6 +127,15 @@ class HttpInventoryClientTest {
         assertError(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {202, 302})
+    @DisplayName("Inventory가 약속한 200·201이 아닌 응답(처리 대기, 리다이렉트)이면 INVENTORY_SERVICE_UNAVAILABLE로 바꾼다")
+    void unexpectedStatus(int status) {
+        responseStatus.set(status);
+
+        assertError(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE);
+    }
+
     @Test
     @DisplayName("Inventory에 연결할 수 없으면 INVENTORY_SERVICE_UNAVAILABLE로 바꾼다")
     void connectionRefused() {
