@@ -34,6 +34,10 @@ public enum ErrorCode {
     ITEM_INACTIVE(HttpStatus.CONFLICT, "거래가 중단된 부품입니다."),
     ITEM_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "부품 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
+    // 재고 (Inventory)
+    INVENTORY_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "재고를 반영하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    INVALID_RECEIVING_WAREHOUSE(HttpStatus.CONFLICT, "입고 창고가 사용 중인 본사 창고가 아니어서 입고할 수 없습니다."),
+
     // 구매 발주
     PURCHASE_ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "구매 발주를 찾을 수 없습니다."),
     PURCHASE_ORDER_NUMBER_CONFLICT(HttpStatus.CONFLICT, "다른 발주와 발주번호가 겹쳤습니다. 다시 시도해 주세요."),
