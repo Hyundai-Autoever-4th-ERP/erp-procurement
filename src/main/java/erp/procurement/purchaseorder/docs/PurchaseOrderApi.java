@@ -201,7 +201,8 @@ public interface PurchaseOrderApi {
             - `lines`를 보내면 품목 전체를 교체하고, 라인 번호를 1부터 다시 매기고, 총액을 다시 계산합니다.
             - 이미 있던 SKU는 **작성 시점 부품명·단가**를 그대로 쓰고 수량만 바뀝니다. 새로 추가한 SKU만 부품 정보에서 **지금 값**을 가져옵니다.
             - 공급사는 바꿀 수 없습니다. 공급사를 바꾸려면 취소하고 다시 작성합니다.
-            - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다. 이때는 입력값을 유지한 채 상세를 다시 조회하고, 새 버전으로 다시 저장합니다.
+            - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다. 이 경우 요청은 저장되지 않습니다. 상세를 다시 조회해 다른 직원이 바꾼 내용을 보여 주고, 사용자가 확인한 뒤 자신의 수정을 최신 내용 위에 다시 반영해 저장합니다.
+            - 409 뒤에 이전 입력값에 `version`만 새 값으로 바꿔 다시 보내지 않습니다. `lines`는 전체 교체라서, 그 사이 다른 직원이 추가·수정한 품목을 덮어쓰게 됩니다.
             - 성공하면 응답의 새 `version`으로 바꿔 두고 다음 요청에 사용합니다.
             - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
@@ -231,7 +232,7 @@ public interface PurchaseOrderApi {
             수정할 수 없음
             - 발주가 `DRAFT`가 아님 (확정, 입고 완료, 취소)
             - 새로 추가한 부품이 거래 중단
-            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치, 다시 조회 후 새 버전으로 다시 시도)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 저장되지 않았으므로 상세를 다시 조회해 바뀐 내용을 확인한 뒤 수정을 다시 반영)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
@@ -282,7 +283,7 @@ public interface PurchaseOrderApi {
             확정할 수 없음
             - 발주가 `DRAFT`가 아님 (이미 확정, 입고 완료, 취소)
             - 공급사가 거래 중단 상태
-            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치, 다시 조회 후 새 버전으로 다시 시도)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 상세를 다시 조회해 바뀐 내용을 확인한 뒤 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
@@ -335,7 +336,7 @@ public interface PurchaseOrderApi {
     @ApiResponse(responseCode = "409", description = """
             취소할 수 없음
             - 발주가 입고 완료(`RECEIVED`)되었거나 이미 취소됨
-            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치, 다시 조회 후 새 버전으로 다시 시도)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 상세를 다시 조회해 바뀐 내용을 확인한 뒤 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
