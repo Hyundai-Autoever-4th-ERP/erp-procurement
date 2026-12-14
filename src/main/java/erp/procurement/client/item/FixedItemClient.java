@@ -1,5 +1,6 @@
 package erp.procurement.client.item;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -10,9 +11,10 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-// Item API 연동 전 임시 구현: Item 서비스 시드 데이터와 같은 값을 돌려준다
-// 실제 HTTP 호출 구현이 생기면 이 클래스를 대체한다
+// Item 서비스 시드 데이터와 같은 값을 돌려주는 고정 구현 (local·test 프로필 전용)
+// 개발 서버(그 밖의 프로필)에서는 HttpItemClient가 실제 Item API를 호출한다
 @Component
+@Profile({"local", "test"})
 public class FixedItemClient implements ItemClient {
 
     private static final Map<String, ItemInfo> ITEMS = List.of(

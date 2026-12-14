@@ -179,6 +179,10 @@ public interface PurchaseOrderApi {
                             @ExampleObject(name = "거래 중단 부품", value = ITEM_INACTIVE),
                             @ExampleObject(name = "발주번호 충돌", value = PURCHASE_ORDER_NUMBER_CONFLICT)
                     }))
+    @ApiResponse(responseCode = "503", description = "부품 서비스 장애·응답 지연으로 부품 정보를 불러오지 못함 (잠시 후 다시 요청)",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = ITEM_SERVICE_UNAVAILABLE)))
     @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @PostMapping
     ResponseEntity<ApiResult<PurchaseOrderDetailResponse>> createPurchaseOrder(
@@ -241,6 +245,10 @@ public interface PurchaseOrderApi {
                             @ExampleObject(name = "거래 중단 부품", value = ITEM_INACTIVE),
                             @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
                     }))
+    @ApiResponse(responseCode = "503", description = "부품 서비스 장애·응답 지연 (새로 추가한 SKU가 있을 때만)",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = ITEM_SERVICE_UNAVAILABLE)))
     @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @PatchMapping("/{poNumber}")
     ApiResult<PurchaseOrderDetailResponse> updatePurchaseOrder(
@@ -786,6 +794,16 @@ public interface PurchaseOrderApi {
               "error": {
                 "code": "CONCURRENT_MODIFICATION",
                 "message": "다른 사용자가 먼저 수정했습니다. 새로고침 후 다시 시도해 주세요."
+              }
+            }""";
+
+    String ITEM_SERVICE_UNAVAILABLE = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "ITEM_SERVICE_UNAVAILABLE",
+                "message": "부품 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
               }
             }""";
 }
