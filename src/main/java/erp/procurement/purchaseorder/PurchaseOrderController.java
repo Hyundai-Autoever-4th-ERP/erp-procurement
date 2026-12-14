@@ -77,4 +77,12 @@ public class PurchaseOrderController implements PurchaseOrderApi {
         return ApiResult.success(purchaseOrderService.cancelPurchaseOrder(
                 poNumber, request.version(), user.employeeNumber(), request.reason()));
     }
+
+    // 입고 (PO-03 상태별 액션) → 입고자는 로그인 사용자
+    @Override
+    public ApiResult<PurchaseOrderDetailResponse> receivePurchaseOrder(AuthUser user, String poNumber,
+                                                                       PurchaseOrderReceiveRequest request) {
+        return ApiResult.success(
+                purchaseOrderService.receivePurchaseOrder(poNumber, request.version(), user.employeeNumber()));
+    }
 }

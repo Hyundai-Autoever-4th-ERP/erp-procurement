@@ -1,5 +1,6 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.client.inventory.InventoryClient;
 import erp.procurement.common.error.BusinessException;
 import erp.procurement.common.error.ErrorCode;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderLineRequest;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,6 +32,10 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @SpringBootTest
 class PurchaseOrderConcurrencyTest {
@@ -48,6 +54,9 @@ class PurchaseOrderConcurrencyTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @MockitoBean
+    InventoryClient inventoryClient;
 
     @BeforeEach
     void insertDraft() {
@@ -125,6 +134,25 @@ class PurchaseOrderConcurrencyTest {
         assertThat(row).satisfiesAnyOf(
                 saved -> assertThat(saved).containsEntry("status", "CONFIRMED").containsEntry("sku", "OIL-FLT-001"),
                 saved -> assertThat(saved).containsEntry("status", "DRAFT").containsEntry("sku", "AIR-FLT-002"));
+    }
+
+    @Test
+    @DisplayName("같은 버전으로 입고가 동시에 두 번 들어오면 하나만 성공하고 Inventory는 한 번만 호출된다")
+    void receive_twiceAtOnce() throws Exception {
+        jdbcTemplate.update("update purchase_orders set status = 'CONFIRMED', confirmed_by = 'HQ001', confirmed_at = now() where po_number = ?",
+                PO_NUMBER);
+
+        List<Throwable> failures = runTogether(
+                () -> purchaseOrderService.receivePurchaseOrder(PO_NUMBER, 0L, "HQ002"),
+                () -> purchaseOrderService.receivePurchaseOrder(PO_NUMBER, 0L, "HQ003"));
+
+        assertThat(failures).hasSize(1);
+        assertThat(failures.getFirst())
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.CONCURRENT_MODIFICATION);
+        verify(inventoryClient, times(1)).inbound(anyString(), anyString(), anyString(), anyList());
+        assertThat(jdbcTemplate.queryForObject("select status from purchase_orders where po_number = ?", String.class, PO_NUMBER))
+                .isEqualTo("RECEIVED");
     }
 
     private List<Throwable> runTogether(Callable<?>... requests) throws Exception {

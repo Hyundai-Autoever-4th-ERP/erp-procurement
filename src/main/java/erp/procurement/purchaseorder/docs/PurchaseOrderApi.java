@@ -9,6 +9,7 @@ import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderConfirmRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderReceiveRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
@@ -39,7 +40,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.time.LocalDate;
 
 // 구매 발주 API의 Swagger 문서 + URL 매핑 (컨트롤러는 이 인터페이스를 구현해서 로직만 가짐)
-@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회·초안 수정·확정·취소 API")
+@Tag(name = "구매 발주", description = "구매 발주(PO) 작성·목록·KPI·상세 조회·초안 수정·확정·취소·입고 API")
 @RequestMapping("/api/v1/purchase-orders")
 public interface PurchaseOrderApi {
 
@@ -77,7 +78,7 @@ public interface PurchaseOrderApi {
     @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @GetMapping
     ApiResult<PurchaseOrderListResponse> getPurchaseOrders(
-            @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
+            @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVING: 입고 처리 중, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
             @RequestParam(name = "status", required = false) PurchaseOrderStatus status,
             @Parameter(description = "공급사 코드 (정확히 일치)", example = "VD-001")
             @RequestParam(name = "vendorCode", required = false) String vendorCode,
@@ -208,7 +209,7 @@ public interface PurchaseOrderApi {
             - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다. 이 경우 요청은 저장되지 않습니다. 상세를 다시 조회해 다른 직원이 바꾼 내용을 보여 주고, 사용자가 확인한 뒤 자신의 수정을 최신 내용 위에 다시 반영해 저장합니다.
             - 409 뒤에 이전 입력값에 `version`만 새 값으로 바꿔 다시 보내지 않습니다. `lines`는 전체 교체라서, 그 사이 다른 직원이 추가·수정한 품목을 덮어쓰게 됩니다.
             - 성공하면 응답의 새 `version`으로 바꿔 두고 다음 요청에 사용합니다.
-            - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
+            - 같은 발주에 수정·확정·취소·입고가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
     @ApiResponse(responseCode = "200", description = "수정 성공 (수정된 발주 상세 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
@@ -270,7 +271,7 @@ public interface PurchaseOrderApi {
             - 공급사가 거래 중단 상태면 확정할 수 없습니다.
             - 확정자는 로그인 사용자, 확정 시각은 요청 시각(한국 시간)입니다.
             - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다. 내가 확인하지 않은 내용이 확정되지 않게 하기 위해서입니다.
-            - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
+            - 같은 발주에 수정·확정·취소·입고가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
     @ApiResponse(responseCode = "200", description = "확정 성공 (확정된 발주 상세 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
@@ -319,11 +320,12 @@ public interface PurchaseOrderApi {
 
             **동작 규칙**
             - `DRAFT`, `CONFIRMED` 상태만 취소할 수 있습니다. 입고 완료(`RECEIVED`)나 이미 취소된 발주는 취소할 수 없습니다.
+            - 입고 처리 중(`RECEIVING`)인 발주는 재고가 이미 늘었을 수 있어 취소할 수 없습니다(`409 PURCHASE_ORDER_RECEIVING`). 입고를 다시 진행해 결과를 확정합니다.
             - 취소 사유는 필수입니다. (공백 불가, 200자 이하)
             - 취소자는 로그인 사용자, 취소 시각은 요청 시각(한국 시간)입니다.
             - 입고 전이므로 재고에는 영향이 없습니다.
             - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다.
-            - 같은 발주에 수정·확정·취소가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
+            - 같은 발주에 수정·확정·취소·입고가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
             """)
     @ApiResponse(responseCode = "200", description = "취소 성공 (취소된 발주 상세 반환)", useReturnTypeSchema = true,
             content = @Content(mediaType = "application/json",
@@ -344,12 +346,14 @@ public interface PurchaseOrderApi {
     @ApiResponse(responseCode = "409", description = """
             취소할 수 없음
             - 발주가 입고 완료(`RECEIVED`)되었거나 이미 취소됨
+            - 발주가 입고 처리 중(`RECEIVING`)이라 재고가 이미 반영됐을 수 있음 (입고를 다시 진행)
             - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 상세를 다시 조회해 바뀐 내용을 확인한 뒤 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = {
                             @ExampleObject(name = "취소할 수 없는 상태", value = PURCHASE_ORDER_INVALID_STATUS),
+                            @ExampleObject(name = "입고 처리 중", value = PURCHASE_ORDER_RECEIVING),
                             @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
                     }))
     @RequireRoles({Role.ADMIN, Role.HQ_MANAGER})
@@ -363,6 +367,67 @@ public interface PurchaseOrderApi {
                             schema = @Schema(implementation = PurchaseOrderCancelRequest.class),
                             examples = @ExampleObject(value = CANCEL_REQUEST)))
             @Valid @RequestBody PurchaseOrderCancelRequest request);
+
+    @Operation(summary = "구매 발주 입고", description = """
+            확정(`CONFIRMED`)된 발주를 입고 완료(`RECEIVED`)로 바꾸고, 입고 창고의 재고를 늘립니다. (화면 PO-03)
+            발주와 재고는 서로 다른 서비스라 한 번에 처리할 수 없어서, 입고 처리 중(`RECEIVING`)을 거쳐 진행합니다.
+
+            **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
+
+            **동작 규칙**
+            - `CONFIRMED`, `RECEIVING` 상태만 입고할 수 있습니다. 작성 중(`DRAFT`), 이미 입고 완료(`RECEIVED`), 취소(`CANCELLED`)된 발주는 입고할 수 없습니다.
+            - 처리 순서: 발주를 `RECEIVING`으로 먼저 저장 → 재고 서비스에 발주의 입고 창고(`targetWarehouseCode`)로 품목별 발주 수량만큼 재고 증가 요청 → 성공하면 `RECEIVED`
+            - 전량 입고입니다. 품목별 입고 수량(`receivedQuantity`)이 발주 수량과 같아집니다.
+            - 발주번호를 입고 번호로 보내므로 같은 발주를 여러 번 요청해도 재고는 한 번만 늘어납니다.
+            - 재고 서비스가 입고 창고를 거절하면 재고가 바뀌지 않았으므로 발주를 `CONFIRMED`로 되돌리고 `409`입니다.
+            - 재고 서비스 응답 지연·장애로 결과를 확인하지 못하면 발주는 `RECEIVING`으로 남고 `503`입니다. 재고가 이미 반영됐을 수 있으므로 취소할 수 없고, 상세를 다시 조회해 받은 버전으로 다시 입고합니다.
+            - 입고자는 로그인 사용자, 입고 시각은 요청 시각(한국 시간)입니다.
+            - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다.
+            - 같은 발주에 수정·확정·취소·입고가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "입고 성공 (입고 완료된 발주 상세 반환)", useReturnTypeSchema = true,
+            content = @Content(mediaType = "application/json",
+                    examples = @ExampleObject(value = RECEIVE_RESPONSE)))
+    @ApiResponse(responseCode = "400", description = """
+            요청 값 오류
+            - `version` 누락
+            - 요청 본문 없음, JSON 형식 오류
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = INVALID_REQUEST)))
+    @ApiResponse(responseCode = "404", description = "해당 발주번호의 발주가 없음",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = PURCHASE_ORDER_NOT_FOUND)))
+    @ApiResponse(responseCode = "409", description = """
+            입고할 수 없음 (재고는 바뀌지 않음)
+            - 발주가 `CONFIRMED`·`RECEIVING`이 아님 (작성 중, 이미 입고 완료, 취소)
+            - 입고 창고가 사용 중인 본사 창고가 아님 (발주는 `CONFIRMED`로 되돌아감)
+            - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 상세를 다시 조회해 바뀐 내용을 확인한 뒤 다시 시도)
+            """,
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = {
+                            @ExampleObject(name = "입고할 수 없는 상태", value = PURCHASE_ORDER_INVALID_STATUS),
+                            @ExampleObject(name = "입고 창고 오류", value = INVALID_RECEIVING_WAREHOUSE),
+                            @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
+                    }))
+    @ApiResponse(responseCode = "503", description = "재고 서비스 장애·응답 지연으로 재고 반영 결과를 확인하지 못함 (발주는 `RECEIVING`으로 남음, 상세를 다시 조회해 받은 버전으로 다시 입고)",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApiResult.class),
+                    examples = @ExampleObject(value = INVENTORY_SERVICE_UNAVAILABLE)))
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @PostMapping("/{poNumber}/receive")
+    ApiResult<PurchaseOrderDetailResponse> receivePurchaseOrder(
+            @Parameter(hidden = true) @CurrentUser AuthUser user,
+            @Parameter(description = "발주번호", example = "PO-2026-0005")
+            @PathVariable("poNumber") String poNumber,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderReceiveRequest.class),
+                            examples = @ExampleObject(value = RECEIVE_REQUEST)))
+            @Valid @RequestBody PurchaseOrderReceiveRequest request);
 
     // 요청 예시
     String CREATE_REQUEST = """
@@ -380,6 +445,11 @@ public interface PurchaseOrderApi {
     String CONFIRM_REQUEST = """
             {
               "version": 0
+            }""";
+
+    String RECEIVE_REQUEST = """
+            {
+              "version": 2
             }""";
 
     String CANCEL_REQUEST = """
@@ -443,6 +513,7 @@ public interface PurchaseOrderApi {
                   "all": 6,
                   "draft": 1,
                   "confirmed": 2,
+                  "receiving": 0,
                   "received": 2,
                   "cancelled": 1
                 }
@@ -650,6 +721,53 @@ public interface PurchaseOrderApi {
               "error": null
             }""";
 
+    String RECEIVE_RESPONSE = """
+            {
+              "success": true,
+              "data": {
+                "poNumber": "PO-2026-0005",
+                "vendorCode": "VD-003",
+                "vendorName": "한라엔진부품",
+                "targetWarehouseCode": "WH-HQ-003",
+                "status": "RECEIVED",
+                "expectedArrival": "2026-12-16",
+                "totalAmount": 1795000.00,
+                "note": "점화 부품 발주 초안",
+                "createdBy": "HQ002",
+                "createdByName": "박철수",
+                "createdAt": "2026-12-05T09:30:00",
+                "confirmedBy": "HQ001",
+                "confirmedAt": "2026-12-06T10:15:00",
+                "receivedBy": "HQ002",
+                "receivedAt": "2026-12-16T14:20:00",
+                "cancelledAt": null,
+                "cancelledBy": null,
+                "cancelReason": null,
+                "version": 3,
+                "lines": [
+                  {
+                    "lineNo": 1,
+                    "sku": "SPK-PLG-IRD-04",
+                    "name": "스파크플러그 이리듐 4P",
+                    "unitPrice": 28000.00,
+                    "quantity": 40,
+                    "receivedQuantity": 40,
+                    "lineAmount": 1120000.00
+                  },
+                  {
+                    "lineNo": 2,
+                    "sku": "IGN-COIL-V6-01",
+                    "name": "점화코일 V6 엔진용",
+                    "unitPrice": 45000.00,
+                    "quantity": 15,
+                    "receivedQuantity": 15,
+                    "lineAmount": 675000.00
+                  }
+                ]
+              },
+              "error": null
+            }""";
+
     String UPDATE_RESPONSE = """
             {
               "success": true,
@@ -787,6 +905,16 @@ public interface PurchaseOrderApi {
               }
             }""";
 
+    String PURCHASE_ORDER_RECEIVING = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "PURCHASE_ORDER_RECEIVING",
+                "message": "입고 처리 중인 발주는 취소할 수 없습니다. 입고를 다시 진행해 주세요."
+              }
+            }""";
+
     String CONCURRENT_MODIFICATION = """
             {
               "success": false,
@@ -804,6 +932,26 @@ public interface PurchaseOrderApi {
               "error": {
                 "code": "ITEM_SERVICE_UNAVAILABLE",
                 "message": "부품 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
+              }
+            }""";
+
+    String INVALID_RECEIVING_WAREHOUSE = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "INVALID_RECEIVING_WAREHOUSE",
+                "message": "입고 창고가 사용 중인 본사 창고가 아니어서 입고할 수 없습니다."
+              }
+            }""";
+
+    String INVENTORY_SERVICE_UNAVAILABLE = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "INVENTORY_SERVICE_UNAVAILABLE",
+                "message": "재고 반영 결과를 확인하지 못했습니다. 잠시 후 다시 입고해 주세요."
               }
             }""";
 }
