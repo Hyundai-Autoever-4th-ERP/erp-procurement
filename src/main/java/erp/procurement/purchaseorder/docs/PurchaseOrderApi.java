@@ -78,7 +78,7 @@ public interface PurchaseOrderApi {
     @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
     @GetMapping
     ApiResult<PurchaseOrderListResponse> getPurchaseOrders(
-            @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
+            @Parameter(description = "상태 (DRAFT: 작성 중, CONFIRMED: 확정·입고 대기, RECEIVING: 입고 처리 중, RECEIVED: 입고 완료, CANCELLED: 취소, 생략: 전체)")
             @RequestParam(name = "status", required = false) PurchaseOrderStatus status,
             @Parameter(description = "공급사 코드 (정확히 일치)", example = "VD-001")
             @RequestParam(name = "vendorCode", required = false) String vendorCode,
@@ -320,6 +320,7 @@ public interface PurchaseOrderApi {
 
             **동작 규칙**
             - `DRAFT`, `CONFIRMED` 상태만 취소할 수 있습니다. 입고 완료(`RECEIVED`)나 이미 취소된 발주는 취소할 수 없습니다.
+            - 입고 처리 중(`RECEIVING`)인 발주는 재고가 이미 늘었을 수 있어 취소할 수 없습니다(`409 PURCHASE_ORDER_RECEIVING`). 입고를 다시 진행해 결과를 확정합니다.
             - 취소 사유는 필수입니다. (공백 불가, 200자 이하)
             - 취소자는 로그인 사용자, 취소 시각은 요청 시각(한국 시간)입니다.
             - 입고 전이므로 재고에는 영향이 없습니다.
@@ -345,12 +346,14 @@ public interface PurchaseOrderApi {
     @ApiResponse(responseCode = "409", description = """
             취소할 수 없음
             - 발주가 입고 완료(`RECEIVED`)되었거나 이미 취소됨
+            - 발주가 입고 처리 중(`RECEIVING`)이라 재고가 이미 반영됐을 수 있음 (입고를 다시 진행)
             - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 상세를 다시 조회해 바뀐 내용을 확인한 뒤 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = {
                             @ExampleObject(name = "취소할 수 없는 상태", value = PURCHASE_ORDER_INVALID_STATUS),
+                            @ExampleObject(name = "입고 처리 중", value = PURCHASE_ORDER_RECEIVING),
                             @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
                     }))
     @RequireRoles({Role.ADMIN, Role.HQ_MANAGER})
@@ -367,14 +370,17 @@ public interface PurchaseOrderApi {
 
     @Operation(summary = "구매 발주 입고", description = """
             확정(`CONFIRMED`)된 발주를 입고 완료(`RECEIVED`)로 바꾸고, 입고 창고의 재고를 늘립니다. (화면 PO-03)
+            발주와 재고는 서로 다른 서비스라 한 번에 처리할 수 없어서, 입고 처리 중(`RECEIVING`)을 거쳐 진행합니다.
 
             **허용 역할**: ADMIN, HQ_MANAGER, HQ_STAFF
 
             **동작 규칙**
-            - `CONFIRMED` 상태만 입고할 수 있습니다. 작성 중(`DRAFT`), 이미 입고 완료(`RECEIVED`), 취소(`CANCELLED`)된 발주는 입고할 수 없습니다.
+            - `CONFIRMED`, `RECEIVING` 상태만 입고할 수 있습니다. 작성 중(`DRAFT`), 이미 입고 완료(`RECEIVED`), 취소(`CANCELLED`)된 발주는 입고할 수 없습니다.
+            - 처리 순서: 발주를 `RECEIVING`으로 먼저 저장 → 재고 서비스에 발주의 입고 창고(`targetWarehouseCode`)로 품목별 발주 수량만큼 재고 증가 요청 → 성공하면 `RECEIVED`
             - 전량 입고입니다. 품목별 입고 수량(`receivedQuantity`)이 발주 수량과 같아집니다.
-            - 재고 서비스에 발주의 입고 창고(`targetWarehouseCode`)로 품목별 발주 수량만큼 재고 증가를 요청합니다. 발주번호를 입고 번호로 보내므로 같은 발주의 재고가 두 번 늘지 않습니다.
-            - 재고 반영에 실패하면 발주는 `CONFIRMED` 그대로 남고 버전도 바뀌지 않습니다. 잠시 후 같은 요청을 다시 보내면 됩니다.
+            - 발주번호를 입고 번호로 보내므로 같은 발주를 여러 번 요청해도 재고는 한 번만 늘어납니다.
+            - 재고 서비스가 입고 창고를 거절하면 재고가 바뀌지 않았으므로 발주를 `CONFIRMED`로 되돌리고 `409`입니다.
+            - 재고 서비스 응답 지연·장애로 결과를 확인하지 못하면 발주는 `RECEIVING`으로 남고 `503`입니다. 재고가 이미 반영됐을 수 있으므로 취소할 수 없고, 상세를 다시 조회해 받은 버전으로 다시 입고합니다.
             - 입고자는 로그인 사용자, 입고 시각은 요청 시각(한국 시간)입니다.
             - **`version`(필수)**: 상세 조회에서 받은 버전을 보냅니다. 화면을 연 뒤 다른 직원이 이 발주를 바꿨으면 `409 CONCURRENT_MODIFICATION`입니다.
             - 같은 발주에 수정·확정·취소·입고가 동시에 들어오면 먼저 처리된 요청만 성공합니다.
@@ -396,8 +402,8 @@ public interface PurchaseOrderApi {
                     examples = @ExampleObject(value = PURCHASE_ORDER_NOT_FOUND)))
     @ApiResponse(responseCode = "409", description = """
             입고할 수 없음 (재고는 바뀌지 않음)
-            - 발주가 `CONFIRMED`가 아님 (작성 중, 이미 입고 완료, 취소)
-            - 입고 창고가 사용 중인 본사 창고가 아님
+            - 발주가 `CONFIRMED`·`RECEIVING`이 아님 (작성 중, 이미 입고 완료, 취소)
+            - 입고 창고가 사용 중인 본사 창고가 아님 (발주는 `CONFIRMED`로 되돌아감)
             - 화면을 연 뒤 다른 직원이 먼저 수정함 (`version` 불일치. 상세를 다시 조회해 바뀐 내용을 확인한 뒤 다시 시도)
             """,
             content = @Content(mediaType = "application/json",
@@ -407,7 +413,7 @@ public interface PurchaseOrderApi {
                             @ExampleObject(name = "입고 창고 오류", value = INVALID_RECEIVING_WAREHOUSE),
                             @ExampleObject(name = "동시 변경 충돌", value = CONCURRENT_MODIFICATION)
                     }))
-    @ApiResponse(responseCode = "503", description = "재고 서비스 장애·응답 지연으로 재고를 반영하지 못함 (발주는 `CONFIRMED` 그대로, 잠시 후 다시 요청)",
+    @ApiResponse(responseCode = "503", description = "재고 서비스 장애·응답 지연으로 재고 반영 결과를 확인하지 못함 (발주는 `RECEIVING`으로 남음, 상세를 다시 조회해 받은 버전으로 다시 입고)",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ApiResult.class),
                     examples = @ExampleObject(value = INVENTORY_SERVICE_UNAVAILABLE)))
@@ -507,6 +513,7 @@ public interface PurchaseOrderApi {
                   "all": 6,
                   "draft": 1,
                   "confirmed": 2,
+                  "receiving": 0,
                   "received": 2,
                   "cancelled": 1
                 }
@@ -898,6 +905,16 @@ public interface PurchaseOrderApi {
               }
             }""";
 
+    String PURCHASE_ORDER_RECEIVING = """
+            {
+              "success": false,
+              "data": null,
+              "error": {
+                "code": "PURCHASE_ORDER_RECEIVING",
+                "message": "입고 처리 중인 발주는 취소할 수 없습니다. 입고를 다시 진행해 주세요."
+              }
+            }""";
+
     String CONCURRENT_MODIFICATION = """
             {
               "success": false,
@@ -934,7 +951,7 @@ public interface PurchaseOrderApi {
               "data": null,
               "error": {
                 "code": "INVENTORY_SERVICE_UNAVAILABLE",
-                "message": "재고를 반영하지 못했습니다. 잠시 후 다시 시도해 주세요."
+                "message": "재고 반영 결과를 확인하지 못했습니다. 잠시 후 다시 입고해 주세요."
               }
             }""";
 }
