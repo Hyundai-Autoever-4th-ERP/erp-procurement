@@ -1,5 +1,15 @@
 # ERP Procurement
 
+## 공급사와 구매 발주
+
+`GET /api/v1/vendors`에서 공급사를 선택한 뒤 `POST /api/v1/purchase-orders`로 발주를 작성합니다. 한 발주에는 서로 다른 품번을 1~100줄까지 넣고 각 수량은 1 이상으로 입력합니다.
+
+- 작성 시 Item에서 부품명과 단가를 조회해 발주에 저장합니다. 미등록 품번은 404, 사용 중단 부품은 409입니다.
+- `PATCH /api/v1/purchase-orders/{poNumber}`에서 품목 목록을 보내면 전체를 교체합니다. 기존 품번은 작성 당시 이름과 단가를 유지하고, 새 품번만 다시 조회합니다.
+- 확정과 취소는 각각 발주 상세 주소 뒤에 `/confirm`, `/cancel`을 붙여 POST로 호출합니다. 목록과 집계는 발주 기본 경로 및 `/summary`에서 GET으로 조회합니다.
+
+[개발 서버 명세](https://cog-erp.duckdns.org/docs/procurement) · [통합 Swagger](https://cog-erp.duckdns.org/swagger-ui/index.html)
+
 ## 로컬 실행
 
 JDK 25와 Docker가 필요합니다. 클론한 저장소에서 커밋 훅을 한 번 설정하세요.
