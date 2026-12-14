@@ -11,6 +11,8 @@ import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.*;
 import erp.procurement.vendor.Vendor;
 import erp.procurement.vendor.VendorRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -62,6 +64,9 @@ public class PurchaseOrderService {
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final VendorRepository vendorRepository;
     private final ItemClient itemClient;
+
+    // 화면에서 받은 버전이 맞으면 버전을 바로 올리는 데 사용 (품목만 바뀌어도 다음 비교에서 바뀐 것을 알 수 있게)
+    private final EntityManager entityManager;
 
     // 목록 조회 (목록·전체 건수·상태별 건수가 같은 시점의 데이터를 보도록 REPEATABLE READ)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -152,8 +157,7 @@ public class PurchaseOrderService {
             validateUniqueSkus(request.lines());
         }
 
-        PurchaseOrder purchaseOrder = purchaseOrderRepository.findForUpdateByPoNumber(poNumber)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+        PurchaseOrder purchaseOrder = findForUpdate(poNumber, request.version());
 
         // Item을 부르기 전에 상태부터 확인한다 (확정된 발주에 없는 SKU를 보내도 404가 아니라 409가 나오게)
         if (purchaseOrder.getStatus() != PurchaseOrderStatus.DRAFT) {
@@ -166,23 +170,29 @@ public class PurchaseOrderService {
                 request.expectedArrival() != null ? request.expectedArrival() : purchaseOrder.getExpectedArrival(),
                 toNote(request.note(), purchaseOrder.getNote()),
                 draftLines);
+
+        // 바뀐 내용과 버전을 바로 DB에 반영해서 응답에 새 버전을 담는다
+        purchaseOrderRepository.flush();
+
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
     // 확정: DRAFT → CONFIRMED (확정자는 로그인 사용자, 확정 시각은 지금)
-    // 같은 발주를 동시에 확정·취소하면 @Version 때문에 먼저 커밋한 쪽만 성공하고, 나머지는 커밋 시점에 409
     @Transactional
-    public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, String confirmedBy) {
-        PurchaseOrder purchaseOrder = findDetail(poNumber);
+    public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, Long version, String confirmedBy) {
+        PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
         purchaseOrder.confirm(confirmedBy, LocalDateTime.now(BUSINESS_ZONE));
+        purchaseOrderRepository.flush();
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
     // 취소: DRAFT·CONFIRMED → CANCELLED (취소자는 로그인 사용자, 취소 시각은 지금, 사유는 요청에서)
     @Transactional
-    public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, String cancelledBy, String cancelReason) {
-        PurchaseOrder purchaseOrder = findDetail(poNumber);
+    public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, Long version, String cancelledBy,
+                                                           String cancelReason) {
+        PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
         purchaseOrder.cancel(cancelledBy, LocalDateTime.now(BUSINESS_ZONE), cancelReason);
+        purchaseOrderRepository.flush();
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
@@ -311,5 +321,18 @@ public class PurchaseOrderService {
     private PurchaseOrder findDetail(String poNumber) {
         return purchaseOrderRepository.findDetailByPoNumber(poNumber)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+    }
+
+    // 수정·확정·취소할 발주 (없으면 404)
+    // 행을 잠근 뒤 화면을 열 때 받은 버전과 비교하고, 다르면 그 사이 다른 사람이 바꾼 것이므로 409
+    // 같으면 버전을 바로 올려 둔다 (품목만 바뀌고 발주 행 값이 그대로여도 다음 비교에서 바뀐 것을 알 수 있게)
+    private PurchaseOrder findForUpdate(String poNumber, Long version) {
+        PurchaseOrder purchaseOrder = purchaseOrderRepository.findForUpdateByPoNumber(poNumber)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+        if (!purchaseOrder.getVersion().equals(version)) {
+            throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
+        }
+        entityManager.lock(purchaseOrder, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        return purchaseOrder;
     }
 }
