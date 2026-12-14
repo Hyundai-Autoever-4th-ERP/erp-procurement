@@ -161,10 +161,49 @@ class PurchaseOrderTest {
     }
 
     @Test
-    @DisplayName("확정된 발주를 입고하면 RECEIVED가 되고 입고자·시각을 기록하며 입고 수량을 발주 수량으로 채운다")
-    void receive_confirmed() {
+    @DisplayName("확정된 발주로 입고를 시작하면 입고 처리 중(RECEIVING)이 되고 입고 정보는 아직 비어 있다")
+    void startReceiving_confirmed() {
         PurchaseOrder purchaseOrder = draftOrder();
         purchaseOrder.confirm("HQ001", NOW);
+
+        purchaseOrder.startReceiving();
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVING);
+        assertThat(purchaseOrder.getReceivedBy()).isNull();
+        assertThat(purchaseOrder.getReceivedAt()).isNull();
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getReceivedQuantity)
+                .containsExactly(0);
+    }
+
+    @Test
+    @DisplayName("입고 처리 중인 발주로 다시 입고를 시작하면 입고 처리 중 그대로다")
+    void startReceiving_receiving() {
+        PurchaseOrder purchaseOrder = receivingOrder();
+
+        purchaseOrder.startReceiving();
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVING);
+    }
+
+    @Test
+    @DisplayName("작성 중·입고 완료·취소된 발주는 입고를 시작할 수 없다")
+    void startReceiving_invalidStatus() {
+        PurchaseOrder draft = draftOrder();
+        PurchaseOrder received = receivingOrder();
+        received.receive("HQ002", NOW);
+        PurchaseOrder cancelled = draftOrder();
+        cancelled.cancel("HQ001", NOW, "공급사 단종");
+
+        assertError(draft::startReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(received::startReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(cancelled::startReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+    }
+
+    @Test
+    @DisplayName("입고 처리 중인 발주를 입고 완료하면 RECEIVED가 되고 입고자·시각을 기록하며 입고 수량을 발주 수량으로 채운다")
+    void receive_receiving() {
+        PurchaseOrder purchaseOrder = receivingOrder();
 
         purchaseOrder.receive("HQ002", LATER);
 
@@ -174,6 +213,16 @@ class PurchaseOrderTest {
         assertThat(purchaseOrder.getLines())
                 .extracting(PurchaseOrderLine::getReceivedQuantity)
                 .containsExactly(10);
+    }
+
+    @Test
+    @DisplayName("입고를 시작하지 않은 확정 발주는 바로 입고 완료할 수 없다")
+    void receive_confirmed() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+
+        assertError(() -> purchaseOrder.receive("HQ002", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CONFIRMED);
     }
 
     @Test
@@ -190,8 +239,7 @@ class PurchaseOrderTest {
     @Test
     @DisplayName("이미 입고한 발주는 다시 입고할 수 없다")
     void receive_alreadyReceived() {
-        PurchaseOrder purchaseOrder = draftOrder();
-        purchaseOrder.confirm("HQ001", NOW);
+        PurchaseOrder purchaseOrder = receivingOrder();
         purchaseOrder.receive("HQ002", NOW);
 
         assertError(() -> purchaseOrder.receive("HQ002", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
@@ -208,10 +256,39 @@ class PurchaseOrderTest {
     }
 
     @Test
-    @DisplayName("입고한 발주는 취소할 수 없다")
-    void cancel_received() {
+    @DisplayName("입고 처리 중인 발주를 되돌리면 확정(CONFIRMED)으로 돌아간다")
+    void cancelReceiving_receiving() {
+        PurchaseOrder purchaseOrder = receivingOrder();
+
+        purchaseOrder.cancelReceiving();
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CONFIRMED);
+        assertThat(purchaseOrder.getReceivedBy()).isNull();
+    }
+
+    @Test
+    @DisplayName("입고 처리 중이 아닌 발주는 입고를 되돌릴 수 없다")
+    void cancelReceiving_confirmed() {
         PurchaseOrder purchaseOrder = draftOrder();
         purchaseOrder.confirm("HQ001", NOW);
+
+        assertError(purchaseOrder::cancelReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+    }
+
+    @Test
+    @DisplayName("입고 처리 중인 발주는 재고가 이미 늘었을 수 있어 취소할 수 없다")
+    void cancel_receiving() {
+        PurchaseOrder purchaseOrder = receivingOrder();
+
+        assertError(() -> purchaseOrder.cancel("HQ001", LATER, "납기 지연"), ErrorCode.PURCHASE_ORDER_RECEIVING);
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVING);
+        assertThat(purchaseOrder.getCancelledBy()).isNull();
+    }
+
+    @Test
+    @DisplayName("입고한 발주는 취소할 수 없다")
+    void cancel_received() {
+        PurchaseOrder purchaseOrder = receivingOrder();
         purchaseOrder.receive("HQ002", NOW);
 
         assertError(() -> purchaseOrder.cancel("HQ001", LATER, "중복 입고"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
@@ -374,6 +451,13 @@ class PurchaseOrderTest {
 
     private PurchaseOrder draftOrder() {
         return draft(List.of(new DraftLine("BP-001", "브레이크 패드", new BigDecimal("32000"), 10)));
+    }
+
+    private PurchaseOrder receivingOrder() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+        purchaseOrder.startReceiving();
+        return purchaseOrder;
     }
 
     private void assertInvalid(List<DraftLine> lines) {

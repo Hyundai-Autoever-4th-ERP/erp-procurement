@@ -150,9 +150,20 @@ public class PurchaseOrder {
         this.confirmedAt = confirmedAt;
     }
 
-    // 입고: 확정(CONFIRMED)된 발주만 입고할 수 있고, 전량 입고라 품목별 입고 수량을 발주 수량으로 채운다
+    // 입고 시작: 확정(CONFIRMED)된 발주를 입고 처리 중(RECEIVING)으로 바꾼다
+    // Inventory 결과를 모르는 동안 취소되지 않도록 재고 반영을 요청하기 전에 먼저 저장한다
+    // 이미 입고 처리 중이면 그대로 둔다 (응답을 받지 못한 입고를 다시 요청하는 경우)
+    public void startReceiving() {
+        if (status != PurchaseOrderStatus.CONFIRMED && status != PurchaseOrderStatus.RECEIVING) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+        this.status = PurchaseOrderStatus.RECEIVING;
+    }
+
+    // 입고 완료: Inventory가 재고 반영을 확인해 준 입고 처리 중(RECEIVING) 발주만 완료할 수 있고,
+    // 전량 입고라 품목별 입고 수량을 발주 수량으로 채운다
     public void receive(String receivedBy, LocalDateTime receivedAt) {
-        if (status != PurchaseOrderStatus.CONFIRMED) {
+        if (status != PurchaseOrderStatus.RECEIVING) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
         lines.forEach(PurchaseOrderLine::receiveAll);
@@ -161,10 +172,22 @@ public class PurchaseOrder {
         this.receivedAt = receivedAt;
     }
 
+    // 입고 되돌리기: Inventory가 입고를 거절해 재고가 바뀌지 않은 게 확실할 때만 확정(CONFIRMED)으로 되돌린다
+    public void cancelReceiving() {
+        if (status != PurchaseOrderStatus.RECEIVING) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+        this.status = PurchaseOrderStatus.CONFIRMED;
+    }
+
     // 취소: 입고 전(DRAFT, CONFIRMED)인 발주만 취소할 수 있고, 취소 사유는 반드시 남긴다
     public void cancel(String cancelledBy, LocalDateTime cancelledAt, String cancelReason) {
         if (cancelReason == null || cancelReason.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        // 입고 처리 중이면 재고가 이미 늘었을 수 있으므로 취소하지 않는다 (입고를 다시 진행해 결과를 확정해야 한다)
+        if (status == PurchaseOrderStatus.RECEIVING) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_RECEIVING);
         }
         if (status != PurchaseOrderStatus.DRAFT && status != PurchaseOrderStatus.CONFIRMED) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
