@@ -209,31 +209,35 @@ public class PurchaseOrderService {
     // 발주 DB와 재고 DB를 한 트랜잭션으로 묶을 수 없어서 단계마다 따로 커밋한다
     // 1. 입고 처리 중(RECEIVING)으로 바꿔 커밋 → 2. 트랜잭션 밖에서 Inventory 호출 → 3. 결과 반영
     // Inventory 결과를 모르면(응답 지연·장애) RECEIVING으로 남겨 취소를 막고, 다시 입고해 결과를 확정하게 한다
+    // 입고를 다시 시작할 때마다 버전이 바뀌므로, 버전으로 어느 입고 시도의 응답인지 구분한다
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PurchaseOrderDetailResponse receivePurchaseOrder(String poNumber, Long version, String receivedBy) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
-        // 1. 버전·상태를 확인하고 입고 처리 중으로 바꾼 뒤, Inventory에 보낼 내용을 꺼내 둔다
+        // 1. 버전·상태를 확인하고 입고 처리 중으로 바꾼 뒤, 이번 시도의 버전과 Inventory에 보낼 내용을 꺼내 둔다
         //    (확정·입고 처리 중이 아니면 Inventory를 부르기 전에 409)
-        ReceivingTarget target = transaction.execute(status -> {
+        ReceivingAttempt attempt = transaction.execute(status -> {
             PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
             purchaseOrder.startReceiving();
+            purchaseOrderRepository.flush();
             List<InboundItem> items = purchaseOrder.getLines().stream()
                     .map(line -> new InboundItem(line.getSku(), line.getQuantity()))
                     .toList();
-            return new ReceivingTarget(purchaseOrder.getTargetWarehouseCode(), items);
+            return new ReceivingAttempt(purchaseOrder.getVersion(), purchaseOrder.getTargetWarehouseCode(), items);
         });
 
         // 2. 재고 반영 요청 (발주번호를 입고 번호로 보내므로 다시 요청해도 Inventory는 한 번만 반영)
         try {
-            inventoryClient.inbound(poNumber, target.warehouseCode(), receivedBy, target.items());
+            inventoryClient.inbound(poNumber, attempt.warehouseCode(), receivedBy, attempt.items());
         } catch (BusinessException e) {
-            // Inventory가 입고 창고를 거절했으면 재고가 바뀌지 않은 게 확실하므로 확정 상태로 되돌린다
+            // Inventory가 입고 창고를 거절했으면 이번 시도로는 재고가 바뀌지 않았으므로 확정 상태로 되돌린다
+            // 단, 그 사이 다른 입고 시도가 시작됐으면(버전이 바뀜) 그 시도의 결과를 모르므로 되돌리지 않는다
             // 그 밖의 실패는 재고가 이미 반영됐을 수 있으므로 입고 처리 중으로 남긴다
             if (e.getErrorCode() == ErrorCode.INVALID_RECEIVING_WAREHOUSE) {
                 transaction.executeWithoutResult(status -> {
                     PurchaseOrder purchaseOrder = findLocked(poNumber);
-                    if (purchaseOrder.getStatus() == PurchaseOrderStatus.RECEIVING) {
+                    if (purchaseOrder.getStatus() == PurchaseOrderStatus.RECEIVING
+                            && purchaseOrder.getVersion().equals(attempt.version())) {
                         purchaseOrder.cancelReceiving();
                     }
                 });
@@ -242,10 +246,14 @@ public class PurchaseOrderService {
         }
 
         // 3. 입고 완료
+        //    성공 응답은 어느 시도의 것이든 이 발주번호의 재고가 반영됐다는 뜻이므로 그대로 반영하고,
+        //    다른 시도가 먼저 입고 완료했으면 완료된 상세를 돌려준다
         return transaction.execute(status -> {
             PurchaseOrder purchaseOrder = findLocked(poNumber);
-            purchaseOrder.receive(receivedBy, LocalDateTime.now(BUSINESS_ZONE));
-            purchaseOrderRepository.flush();
+            if (purchaseOrder.getStatus() != PurchaseOrderStatus.RECEIVED) {
+                purchaseOrder.receive(receivedBy, LocalDateTime.now(BUSINESS_ZONE));
+                purchaseOrderRepository.flush();
+            }
             return PurchaseOrderDetailResponse.from(purchaseOrder);
         });
     }
@@ -396,7 +404,8 @@ public class PurchaseOrderService {
         return purchaseOrder;
     }
 
-    // 입고 처리 중으로 바꾼 뒤 Inventory에 보낼 내용 (트랜잭션이 끝난 뒤에도 쓰도록 값으로 꺼내 둔다)
-    private record ReceivingTarget(String warehouseCode, List<InboundItem> items) {
+    // 입고 시도 하나의 정보: 입고 처리 중으로 바꾼 뒤의 버전(어느 시도의 응답인지 구분), Inventory에 보낼 내용
+    // (트랜잭션이 끝난 뒤에도 쓰도록 값으로 꺼내 둔다)
+    private record ReceivingAttempt(Long version, String warehouseCode, List<InboundItem> items) {
     }
 }
