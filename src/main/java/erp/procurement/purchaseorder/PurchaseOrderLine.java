@@ -75,6 +75,11 @@ public class PurchaseOrderLine {
         this.quantity = draftLine.quantity();
     }
 
+    // 입고 시 PurchaseOrder에서만 호출한다: 전량 입고라 입고 수량을 발주 수량으로 채운다
+    void receiveAll() {
+        this.receivedQuantity = this.quantity;
+    }
+
     // 수량은 1 이상, 단가는 0 이상 (DB CHECK 제약과 같은 규칙)
     static void validate(DraftLine draftLine) {
         if (draftLine.quantity() < 1

@@ -13,6 +13,8 @@ public record StatusCounts(
         long draft,
         @Schema(description = "확정·입고 대기 (CONFIRMED)", example = "2")
         long confirmed,
+        @Schema(description = "입고 처리 중 (RECEIVING, 재고 반영 결과 확인 전)", example = "0")
+        long receiving,
         @Schema(description = "입고 완료 (RECEIVED)", example = "2")
         long received,
         @Schema(description = "취소 (CANCELLED)", example = "1")
@@ -23,6 +25,7 @@ public record StatusCounts(
     public static StatusCounts from(List<PurchaseOrderStatusCount> counts) {
         long draft = 0;
         long confirmed = 0;
+        long receiving = 0;
         long received = 0;
         long cancelled = 0;
 
@@ -30,11 +33,13 @@ public record StatusCounts(
             switch (count.status()) {
                 case DRAFT -> draft = count.count();
                 case CONFIRMED -> confirmed = count.count();
+                case RECEIVING -> receiving = count.count();
                 case RECEIVED -> received = count.count();
                 case CANCELLED -> cancelled = count.count();
             }
         }
 
-        return new StatusCounts(draft + confirmed + received + cancelled, draft, confirmed, received, cancelled);
+        return new StatusCounts(draft + confirmed + receiving + received + cancelled,
+                draft, confirmed, receiving, received, cancelled);
     }
 }

@@ -8,20 +8,22 @@ JDK 25와 Docker가 필요합니다. 클론한 저장소에서 커밋 훅을 한
 git config --local core.hooksPath .githooks
 ```
 
-로컬 DB를 켜고 앱을 실행하세요.
+로컬 DB를 켜고 `local` 프로필로 앱을 실행하세요.
 
 ```sh
 docker compose up -d
-./gradlew bootRun
+./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
-확인·시연용 데모 발주까지 넣으려면 `demo` 프로필로 실행합니다.
+확인·시연용 데모 발주까지 넣으려면 `local,demo` 프로필로 실행합니다.
 
 ```sh
-./gradlew bootRun --args='--spring.profiles.active=demo'
+./gradlew bootRun --args='--spring.profiles.active=local,demo'
 ```
 
-IntelliJ에서는 프로젝트 SDK와 Gradle JVM을 25로 설정하고 `ProcurementApplication`을 실행합니다. Windows 터미널에서는 `.\gradlew.bat bootRun`을 사용합니다.
+`local` 프로필에서는 부품 정보를 Item 서비스 대신 고정값(`FixedItemClient`)으로 가져오고, 입고 시 Inventory 서비스 호출은 건너뜁니다(`NoOpInventoryClient`). 프로필 없이 실행하면 실제 Item 서비스(`item.base-url`, 기본값 `http://erp-item:8082`)와 Inventory 서비스(`inventory.base-url`, 기본값 `http://erp-inventory:8083`)를 호출하므로, 로컬에서는 발주 작성·품목 수정·입고가 503이 됩니다. 테스트는 `test` 프로필로 실행되어 같은 대체 구현을 씁니다.
+
+IntelliJ에서는 프로젝트 SDK와 Gradle JVM을 25로 설정하고, 실행 설정의 Active profiles에 `local`(데모 데이터까지 넣으려면 `local,demo`)을 넣은 뒤 `ProcurementApplication`을 실행합니다. Windows 터미널에서는 `.\gradlew.bat bootRun --args='--spring.profiles.active=local'`을 사용합니다.
 
 - 상태 확인 [Actuator Health](http://localhost:8084/actuator/health)
 - API 문서 [Swagger UI](http://localhost:8084/swagger-ui/index.html)

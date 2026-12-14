@@ -47,6 +47,8 @@ public record PurchaseOrderDetailResponse(
         String cancelledBy,
         @Schema(description = "취소 사유 (취소되지 않았으면 null)", example = "공급사 단종으로 발주 취소", nullable = true)
         String cancelReason,
+        @Schema(description = "발주 버전 (수정·확정·취소할 때 그대로 보내고, 성공하면 응답의 새 버전으로 바꾼다)", example = "0")
+        Long version,
         @Schema(description = "품목 목록 (라인 번호 순)")
         List<PurchaseOrderLineResponse> lines
 ) {
@@ -71,6 +73,7 @@ public record PurchaseOrderDetailResponse(
                         purchaseOrder.getCancelledAt(),
                         purchaseOrder.getCancelledBy(),
                         purchaseOrder.getCancelReason(),
+                        purchaseOrder.getVersion(),
                         purchaseOrder.getLines().stream().map(PurchaseOrderLineResponse::from).toList());
         }
 }

@@ -17,3 +17,9 @@ spring:
 
 server:
   port: ${SERVER_PORT:8084}
+
+item:
+  base-url: ${ITEM_SERVICE_URL:http://erp-item:8082}
+
+inventory:
+  base-url: ${INVENTORY_SERVICE_URL:http://erp-inventory:8083}
