@@ -161,6 +161,63 @@ class PurchaseOrderTest {
     }
 
     @Test
+    @DisplayName("확정된 발주를 입고하면 RECEIVED가 되고 입고자·시각을 기록하며 입고 수량을 발주 수량으로 채운다")
+    void receive_confirmed() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+
+        purchaseOrder.receive("HQ002", LATER);
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVED);
+        assertThat(purchaseOrder.getReceivedBy()).isEqualTo("HQ002");
+        assertThat(purchaseOrder.getReceivedAt()).isEqualTo(LATER);
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getReceivedQuantity)
+                .containsExactly(10);
+    }
+
+    @Test
+    @DisplayName("작성 중인 발주는 입고할 수 없고 입고 수량도 그대로다")
+    void receive_draft() {
+        PurchaseOrder purchaseOrder = draftOrder();
+
+        assertError(() -> purchaseOrder.receive("HQ002", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getLines())
+                .extracting(PurchaseOrderLine::getReceivedQuantity)
+                .containsExactly(0);
+    }
+
+    @Test
+    @DisplayName("이미 입고한 발주는 다시 입고할 수 없다")
+    void receive_alreadyReceived() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+        purchaseOrder.receive("HQ002", NOW);
+
+        assertError(() -> purchaseOrder.receive("HQ002", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertThat(purchaseOrder.getReceivedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("취소된 발주는 입고할 수 없다")
+    void receive_cancelled() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.cancel("HQ001", NOW, "공급사 단종");
+
+        assertError(() -> purchaseOrder.receive("HQ002", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+    }
+
+    @Test
+    @DisplayName("입고한 발주는 취소할 수 없다")
+    void cancel_received() {
+        PurchaseOrder purchaseOrder = draftOrder();
+        purchaseOrder.confirm("HQ001", NOW);
+        purchaseOrder.receive("HQ002", NOW);
+
+        assertError(() -> purchaseOrder.cancel("HQ001", LATER, "중복 입고"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+    }
+
+    @Test
     @DisplayName("DRAFT 발주를 취소하면 CANCELLED가 되고 취소자, 취소 시각, 사유를 기록한다")
     void cancel_draft() {
         PurchaseOrder purchaseOrder = draftOrder();

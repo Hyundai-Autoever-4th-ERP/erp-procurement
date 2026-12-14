@@ -150,6 +150,17 @@ public class PurchaseOrder {
         this.confirmedAt = confirmedAt;
     }
 
+    // 입고: 확정(CONFIRMED)된 발주만 입고할 수 있고, 전량 입고라 품목별 입고 수량을 발주 수량으로 채운다
+    public void receive(String receivedBy, LocalDateTime receivedAt) {
+        if (status != PurchaseOrderStatus.CONFIRMED) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+        lines.forEach(PurchaseOrderLine::receiveAll);
+        this.status = PurchaseOrderStatus.RECEIVED;
+        this.receivedBy = receivedBy;
+        this.receivedAt = receivedAt;
+    }
+
     // 취소: 입고 전(DRAFT, CONFIRMED)인 발주만 취소할 수 있고, 취소 사유는 반드시 남긴다
     public void cancel(String cancelledBy, LocalDateTime cancelledAt, String cancelReason) {
         if (cancelReason == null || cancelReason.isBlank()) {
