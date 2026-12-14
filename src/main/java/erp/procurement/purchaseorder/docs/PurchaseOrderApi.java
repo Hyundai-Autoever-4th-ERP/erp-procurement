@@ -9,6 +9,7 @@ import erp.procurement.purchaseorder.PurchaseOrderStatus;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCancelRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderConfirmRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
+import erp.procurement.purchaseorder.dto.request.PurchaseOrderReceiveRequest;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderUpdateRequest;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderDetailResponse;
 import erp.procurement.purchaseorder.dto.response.PurchaseOrderKpiResponse;
@@ -364,6 +365,19 @@ public interface PurchaseOrderApi {
                             examples = @ExampleObject(value = CANCEL_REQUEST)))
             @Valid @RequestBody PurchaseOrderCancelRequest request);
 
+    @Operation(summary = "구매 발주 입고")
+    @RequireRoles({Role.ADMIN, Role.HQ_MANAGER, Role.HQ_STAFF})
+    @PostMapping("/{poNumber}/receive")
+    ApiResult<PurchaseOrderDetailResponse> receivePurchaseOrder(
+            @Parameter(hidden = true) @CurrentUser AuthUser user,
+            @Parameter(description = "발주번호", example = "PO-2026-0005")
+            @PathVariable("poNumber") String poNumber,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PurchaseOrderReceiveRequest.class),
+                            examples = @ExampleObject(value = RECEIVE_REQUEST)))
+            @Valid @RequestBody PurchaseOrderReceiveRequest request);
+
     // 요청 예시
     String CREATE_REQUEST = """
             {
@@ -380,6 +394,11 @@ public interface PurchaseOrderApi {
     String CONFIRM_REQUEST = """
             {
               "version": 0
+            }""";
+
+    String RECEIVE_REQUEST = """
+            {
+              "version": 2
             }""";
 
     String CANCEL_REQUEST = """

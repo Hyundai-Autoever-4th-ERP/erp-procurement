@@ -1,5 +1,7 @@
 package erp.procurement.purchaseorder;
 
+import erp.procurement.client.inventory.InboundItem;
+import erp.procurement.client.inventory.InventoryClient;
 import erp.procurement.client.item.ItemClient;
 import erp.procurement.client.item.ItemInfo;
 import erp.procurement.common.error.BusinessException;
@@ -64,6 +66,7 @@ public class PurchaseOrderService {
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final VendorRepository vendorRepository;
     private final ItemClient itemClient;
+    private final InventoryClient inventoryClient;
 
     // 화면에서 받은 버전이 맞으면 버전을 바로 올리는 데 사용 (품목만 바뀌어도 다음 비교에서 바뀐 것을 알 수 있게)
     private final EntityManager entityManager;
@@ -196,6 +199,28 @@ public class PurchaseOrderService {
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
+    // 입고: CONFIRMED → RECEIVED (입고자는 로그인 사용자, 입고 시각은 지금)
+    // Inventory에 입고 창고 재고 증가를 먼저 요청하고, 성공해야 발주를 입고 완료로 바꾼다 (실패하면 발주는 CONFIRMED 그대로)
+    @Transactional
+    public PurchaseOrderDetailResponse receivePurchaseOrder(String poNumber, Long version, String receivedBy) {
+        PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
+
+        // Inventory를 부르기 전에 상태부터 확인한다 (입고할 수 없는 발주로 재고가 늘지 않게)
+        if (purchaseOrder.getStatus() != PurchaseOrderStatus.CONFIRMED) {
+            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        }
+
+        // 발주번호를 입고 번호로 보낸다 (같은 번호로 다시 요청해도 Inventory는 한 번만 반영)
+        List<InboundItem> items = purchaseOrder.getLines().stream()
+                .map(line -> new InboundItem(line.getSku(), line.getQuantity()))
+                .toList();
+        inventoryClient.inbound(poNumber, purchaseOrder.getTargetWarehouseCode(), receivedBy, items);
+
+        purchaseOrder.receive(receivedBy, LocalDateTime.now(BUSINESS_ZONE));
+        purchaseOrderRepository.flush();
+        return PurchaseOrderDetailResponse.from(purchaseOrder);
+    }
+
     // 기간은 둘 다 보내거나 둘 다 생략. 시작일이 종료일보다 늦거나 365일을 넘으면 400
     private void validatePeriod(LocalDate from, LocalDate to) {
         if (from == null && to == null) {
@@ -323,7 +348,7 @@ public class PurchaseOrderService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
     }
 
-    // 수정·확정·취소할 발주 (없으면 404)
+    // 수정·확정·취소·입고할 발주 (없으면 404)
     // 행을 잠근 뒤 화면을 열 때 받은 버전과 비교하고, 다르면 그 사이 다른 사람이 바꾼 것이므로 409
     // 같으면 버전을 바로 올려 둔다 (품목만 바뀌고 발주 행 값이 그대로여도 다음 비교에서 바뀐 것을 알 수 있게)
     private PurchaseOrder findForUpdate(String poNumber, Long version) {
