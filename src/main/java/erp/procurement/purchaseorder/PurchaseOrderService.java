@@ -22,8 +22,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -70,6 +73,9 @@ public class PurchaseOrderService {
 
     // 화면에서 받은 버전이 맞으면 버전을 바로 올리는 데 사용 (품목만 바뀌어도 다음 비교에서 바뀐 것을 알 수 있게)
     private final EntityManager entityManager;
+
+    // 입고를 단계별 트랜잭션으로 나눠 커밋하는 데 사용 (Inventory를 부르기 전에 입고 처리 중 상태를 먼저 저장)
+    private final PlatformTransactionManager transactionManager;
 
     // 목록 조회 (목록·전체 건수·상태별 건수가 같은 시점의 데이터를 보도록 REPEATABLE READ)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -199,26 +205,49 @@ public class PurchaseOrderService {
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
-    // 입고: CONFIRMED → RECEIVED (입고자는 로그인 사용자, 입고 시각은 지금)
-    // Inventory에 입고 창고 재고 증가를 먼저 요청하고, 성공해야 발주를 입고 완료로 바꾼다 (실패하면 발주는 CONFIRMED 그대로)
-    @Transactional
+    // 입고: CONFIRMED → RECEIVING → RECEIVED (입고자는 로그인 사용자, 입고 시각은 지금)
+    // 발주 DB와 재고 DB를 한 트랜잭션으로 묶을 수 없어서 단계마다 따로 커밋한다
+    // 1. 입고 처리 중(RECEIVING)으로 바꿔 커밋 → 2. 트랜잭션 밖에서 Inventory 호출 → 3. 결과 반영
+    // Inventory 결과를 모르면(응답 지연·장애) RECEIVING으로 남겨 취소를 막고, 다시 입고해 결과를 확정하게 한다
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PurchaseOrderDetailResponse receivePurchaseOrder(String poNumber, Long version, String receivedBy) {
-        PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
-        // Inventory를 부르기 전에 상태부터 확인한다 (입고할 수 없는 발주로 재고가 늘지 않게)
-        if (purchaseOrder.getStatus() != PurchaseOrderStatus.CONFIRMED) {
-            throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        // 1. 버전·상태를 확인하고 입고 처리 중으로 바꾼 뒤, Inventory에 보낼 내용을 꺼내 둔다
+        //    (확정·입고 처리 중이 아니면 Inventory를 부르기 전에 409)
+        ReceivingTarget target = transaction.execute(status -> {
+            PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
+            purchaseOrder.startReceiving();
+            List<InboundItem> items = purchaseOrder.getLines().stream()
+                    .map(line -> new InboundItem(line.getSku(), line.getQuantity()))
+                    .toList();
+            return new ReceivingTarget(purchaseOrder.getTargetWarehouseCode(), items);
+        });
+
+        // 2. 재고 반영 요청 (발주번호를 입고 번호로 보내므로 다시 요청해도 Inventory는 한 번만 반영)
+        try {
+            inventoryClient.inbound(poNumber, target.warehouseCode(), receivedBy, target.items());
+        } catch (BusinessException e) {
+            // Inventory가 입고 창고를 거절했으면 재고가 바뀌지 않은 게 확실하므로 확정 상태로 되돌린다
+            // 그 밖의 실패는 재고가 이미 반영됐을 수 있으므로 입고 처리 중으로 남긴다
+            if (e.getErrorCode() == ErrorCode.INVALID_RECEIVING_WAREHOUSE) {
+                transaction.executeWithoutResult(status -> {
+                    PurchaseOrder purchaseOrder = findLocked(poNumber);
+                    if (purchaseOrder.getStatus() == PurchaseOrderStatus.RECEIVING) {
+                        purchaseOrder.cancelReceiving();
+                    }
+                });
+            }
+            throw e;
         }
 
-        // 발주번호를 입고 번호로 보낸다 (같은 번호로 다시 요청해도 Inventory는 한 번만 반영)
-        List<InboundItem> items = purchaseOrder.getLines().stream()
-                .map(line -> new InboundItem(line.getSku(), line.getQuantity()))
-                .toList();
-        inventoryClient.inbound(poNumber, purchaseOrder.getTargetWarehouseCode(), receivedBy, items);
-
-        purchaseOrder.receive(receivedBy, LocalDateTime.now(BUSINESS_ZONE));
-        purchaseOrderRepository.flush();
-        return PurchaseOrderDetailResponse.from(purchaseOrder);
+        // 3. 입고 완료
+        return transaction.execute(status -> {
+            PurchaseOrder purchaseOrder = findLocked(poNumber);
+            purchaseOrder.receive(receivedBy, LocalDateTime.now(BUSINESS_ZONE));
+            purchaseOrderRepository.flush();
+            return PurchaseOrderDetailResponse.from(purchaseOrder);
+        });
     }
 
     // 기간은 둘 다 보내거나 둘 다 생략. 시작일이 종료일보다 늦거나 365일을 넘으면 400
@@ -348,6 +377,12 @@ public class PurchaseOrderService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
     }
 
+    // 입고 단계 사이에 다시 잠그는 발주 (버전은 첫 단계에서 확인했으므로 비교하지 않음, 없으면 404)
+    private PurchaseOrder findLocked(String poNumber) {
+        return purchaseOrderRepository.findForUpdateByPoNumber(poNumber)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PURCHASE_ORDER_NOT_FOUND));
+    }
+
     // 수정·확정·취소·입고할 발주 (없으면 404)
     // 행을 잠근 뒤 화면을 열 때 받은 버전과 비교하고, 다르면 그 사이 다른 사람이 바꾼 것이므로 409
     // 같으면 버전을 바로 올려 둔다 (품목만 바뀌고 발주 행 값이 그대로여도 다음 비교에서 바뀐 것을 알 수 있게)
@@ -359,5 +394,9 @@ public class PurchaseOrderService {
         }
         entityManager.lock(purchaseOrder, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
         return purchaseOrder;
+    }
+
+    // 입고 처리 중으로 바꾼 뒤 Inventory에 보낼 내용 (트랜잭션이 끝난 뒤에도 쓰도록 값으로 꺼내 둔다)
+    private record ReceivingTarget(String warehouseCode, List<InboundItem> items) {
     }
 }
