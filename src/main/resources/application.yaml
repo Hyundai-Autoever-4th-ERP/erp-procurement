@@ -23,3 +23,9 @@ item:
 
 inventory:
   base-url: ${INVENTORY_SERVICE_URL:http://erp-inventory:8083}
+
+notification:
+  base-url: ${NOTIFICATION_SERVICE_URL:http://erp-notification:8086}
+  publisher-token: ${NOTIFICATION_PUBLISHER_TOKEN:}
+  outbox:
+    enabled: ${NOTIFICATION_OUTBOX_ENABLED:false}

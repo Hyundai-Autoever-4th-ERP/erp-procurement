@@ -4,6 +4,7 @@ import erp.procurement.client.inventory.InboundItem;
 import erp.procurement.client.inventory.InventoryClient;
 import erp.procurement.client.item.ItemClient;
 import erp.procurement.client.item.ItemInfo;
+import erp.procurement.client.notification.NotificationOutbox;
 import erp.procurement.common.error.BusinessException;
 import erp.procurement.common.error.ErrorCode;
 import erp.procurement.purchaseorder.dto.request.PurchaseOrderCreateRequest;
@@ -35,6 +36,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -70,6 +72,7 @@ public class PurchaseOrderService {
     private final VendorRepository vendorRepository;
     private final ItemClient itemClient;
     private final InventoryClient inventoryClient;
+    private final Optional<NotificationOutbox> notificationOutbox;
 
     // 화면에서 받은 버전이 맞으면 버전을 바로 올리는 데 사용 (품목만 바뀌어도 다음 비교에서 바뀐 것을 알 수 있게)
     private final EntityManager entityManager;
@@ -190,8 +193,11 @@ public class PurchaseOrderService {
     @Transactional
     public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, Long version, String confirmedBy) {
         PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
-        purchaseOrder.confirm(confirmedBy, LocalDateTime.now(BUSINESS_ZONE));
+        LocalDateTime confirmedAt = LocalDateTime.now(BUSINESS_ZONE).truncatedTo(ChronoUnit.MICROS);
+        purchaseOrder.confirm(confirmedBy, confirmedAt);
         purchaseOrderRepository.flush();
+        notificationOutbox.ifPresent(outbox -> outbox.enqueue(purchaseOrder.getPoNumber(),
+                purchaseOrder.getCreatedBy(), confirmedAt.atZone(BUSINESS_ZONE).toOffsetDateTime()));
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
 
