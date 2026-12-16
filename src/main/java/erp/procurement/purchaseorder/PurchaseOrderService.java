@@ -188,9 +188,10 @@ public class PurchaseOrderService {
 
     // 확정: DRAFT → CONFIRMED (확정자는 로그인 사용자, 확정 시각은 지금)
     @Transactional
-    public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, Long version, String confirmedBy) {
+    public PurchaseOrderDetailResponse confirmPurchaseOrder(String poNumber, Long version, String confirmedBy,
+                                                            String confirmedByName) {
         PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
-        purchaseOrder.confirm(confirmedBy, LocalDateTime.now(BUSINESS_ZONE));
+        purchaseOrder.confirm(confirmedBy, confirmedByName, LocalDateTime.now(BUSINESS_ZONE));
         purchaseOrderRepository.flush();
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
@@ -198,9 +199,9 @@ public class PurchaseOrderService {
     // 취소: DRAFT·CONFIRMED → CANCELLED (취소자는 로그인 사용자, 취소 시각은 지금, 사유는 요청에서)
     @Transactional
     public PurchaseOrderDetailResponse cancelPurchaseOrder(String poNumber, Long version, String cancelledBy,
-                                                           String cancelReason) {
+                                                           String cancelledByName, String cancelReason) {
         PurchaseOrder purchaseOrder = findForUpdate(poNumber, version);
-        purchaseOrder.cancel(cancelledBy, LocalDateTime.now(BUSINESS_ZONE), cancelReason);
+        purchaseOrder.cancel(cancelledBy, cancelledByName, LocalDateTime.now(BUSINESS_ZONE), cancelReason);
         purchaseOrderRepository.flush();
         return PurchaseOrderDetailResponse.from(purchaseOrder);
     }
@@ -211,7 +212,8 @@ public class PurchaseOrderService {
     // Inventory 결과를 모르면(응답 지연·장애) RECEIVING으로 남겨 취소를 막고, 다시 입고해 결과를 확정하게 한다
     // 입고를 다시 시작할 때마다 버전이 바뀌므로, 버전으로 어느 입고 시도의 응답인지 구분한다
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public PurchaseOrderDetailResponse receivePurchaseOrder(String poNumber, Long version, String receivedBy) {
+    public PurchaseOrderDetailResponse receivePurchaseOrder(String poNumber, Long version, String receivedBy,
+                                                            String receivedByName) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
         // 1. 버전·상태를 확인하고 입고 처리 중으로 바꾼 뒤, 이번 시도의 버전과 Inventory에 보낼 내용을 꺼내 둔다
@@ -251,7 +253,7 @@ public class PurchaseOrderService {
         return transaction.execute(status -> {
             PurchaseOrder purchaseOrder = findLocked(poNumber);
             if (purchaseOrder.getStatus() != PurchaseOrderStatus.RECEIVED) {
-                purchaseOrder.receive(receivedBy, LocalDateTime.now(BUSINESS_ZONE));
+                purchaseOrder.receive(receivedBy, receivedByName, LocalDateTime.now(BUSINESS_ZONE));
                 purchaseOrderRepository.flush();
             }
             return PurchaseOrderDetailResponse.from(purchaseOrder);

@@ -61,6 +61,9 @@ public class PurchaseOrder {
 
     private LocalDateTime orderedAt;
 
+    // 확정자 이름 (확정 시점 이름, 확정 전에는 null)
+    private String confirmedByName;
+
     // 도착 예정일 (납기 희망일)
     private LocalDate expectedArrival;
 
@@ -69,6 +72,9 @@ public class PurchaseOrder {
 
     private String receivedBy;
 
+    // 입고 처리자 이름 (입고 시점 이름, 입고 전에는 null)
+    private String receivedByName;
+
     // 취소 시각
     private LocalDateTime cancelledAt;
 
@@ -76,6 +82,9 @@ public class PurchaseOrder {
     private String cancelledBy;
 
     private String cancelReason;
+
+    // 취소자 이름 (취소 시점 이름, 취소 전에는 null)
+    private String cancelledByName;
 
     // 총액 (품목별 단가 × 수량의 합, 부가세 별도)
     @Column(nullable = false, precision = 18, scale = 2)
@@ -138,7 +147,7 @@ public class PurchaseOrder {
     }
 
     // 확정: 작성 중(DRAFT)인 발주만 확정할 수 있고, 거래가 중단된 공급사에는 확정할 수 없다
-    public void confirm(String confirmedBy, LocalDateTime confirmedAt) {
+    public void confirm(String confirmedBy, String confirmedByName, LocalDateTime confirmedAt) {
         if (status != PurchaseOrderStatus.DRAFT) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
@@ -147,6 +156,7 @@ public class PurchaseOrder {
         }
         this.status = PurchaseOrderStatus.CONFIRMED;
         this.confirmedBy = confirmedBy;
+        this.confirmedByName = confirmedByName;
         this.confirmedAt = confirmedAt;
     }
 
@@ -162,13 +172,14 @@ public class PurchaseOrder {
 
     // 입고 완료: Inventory가 재고 반영을 확인해 준 입고 처리 중(RECEIVING) 발주만 완료할 수 있고,
     // 전량 입고라 품목별 입고 수량을 발주 수량으로 채운다
-    public void receive(String receivedBy, LocalDateTime receivedAt) {
+    public void receive(String receivedBy, String receivedByName, LocalDateTime receivedAt) {
         if (status != PurchaseOrderStatus.RECEIVING) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
         lines.forEach(PurchaseOrderLine::receiveAll);
         this.status = PurchaseOrderStatus.RECEIVED;
         this.receivedBy = receivedBy;
+        this.receivedByName = receivedByName;
         this.receivedAt = receivedAt;
     }
 
@@ -181,7 +192,7 @@ public class PurchaseOrder {
     }
 
     // 취소: 입고 전(DRAFT, CONFIRMED)인 발주만 취소할 수 있고, 취소 사유는 반드시 남긴다
-    public void cancel(String cancelledBy, LocalDateTime cancelledAt, String cancelReason) {
+    public void cancel(String cancelledBy, String cancelledByName, LocalDateTime cancelledAt, String cancelReason) {
         if (cancelReason == null || cancelReason.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
@@ -194,6 +205,7 @@ public class PurchaseOrder {
         }
         this.status = PurchaseOrderStatus.CANCELLED;
         this.cancelledBy = cancelledBy;
+        this.cancelledByName = cancelledByName;
         this.cancelledAt = cancelledAt;
         this.cancelReason = cancelReason;
     }

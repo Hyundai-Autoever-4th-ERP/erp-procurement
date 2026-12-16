@@ -69,4 +69,9 @@ ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEF
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_by VARCHAR(40);
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR(200);
 
+-- 확정자·입고 처리자·취소자 이름 (처리 시점 이름을 복사해 둔다, 처리 전에는 비어 있음)
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS confirmed_by_name VARCHAR(100);
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_by_name VARCHAR(100);
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_by_name VARCHAR(100);
+
 COMMIT;
