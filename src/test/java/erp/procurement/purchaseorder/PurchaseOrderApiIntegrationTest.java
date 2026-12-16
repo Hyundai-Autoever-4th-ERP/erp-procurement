@@ -444,13 +444,15 @@ class PurchaseOrderApiIntegrationTest {
                 .andExpect(jsonPath("$.data.poNumber").value("PO-TEST-0001"))
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.data.confirmedBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.confirmedByName").value("박철수"))
                 .andExpect(jsonPath("$.data.confirmedAt").value(notNullValue()))
                 .andExpect(jsonPath("$.data.cancelledAt").value(nullValue()));
 
         Map<String, Object> row = savedRow("PO-TEST-0001");
         assertThat(row)
                 .containsEntry("status", "CONFIRMED")
-                .containsEntry("confirmed_by", "HQ002");
+                .containsEntry("confirmed_by", "HQ002")
+                .containsEntry("confirmed_by_name", "박철수");
         assertThat((Long) row.get("version")).isPositive();
     }
 
@@ -497,6 +499,7 @@ class PurchaseOrderApiIntegrationTest {
                 .andExpect(jsonPath("$.data.poNumber").value(poNumber))
                 .andExpect(jsonPath("$.data.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.data.cancelledBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.cancelledByName").value("박철수"))
                 .andExpect(jsonPath("$.data.cancelReason").value("공급사 단종으로 발주 취소"))
                 .andExpect(jsonPath("$.data.cancelledAt").value(notNullValue()));
 
@@ -504,6 +507,7 @@ class PurchaseOrderApiIntegrationTest {
         assertThat(row)
                 .containsEntry("status", "CANCELLED")
                 .containsEntry("cancelled_by", "HQ002")
+                .containsEntry("cancelled_by_name", "박철수")
                 .containsEntry("cancel_reason", "공급사 단종으로 발주 취소");
         assertThat((Long) row.get("version")).isPositive();
         assertThat(row.get("cancelled_at")).isNotNull();
@@ -911,7 +915,8 @@ class PurchaseOrderApiIntegrationTest {
     private Map<String, Object> savedRow(String poNumber) {
         entityManager.flush();
         return jdbcTemplate.queryForMap("""
-                select status, confirmed_by, cancelled_by, cancelled_at, cancel_reason, version
+                select status, confirmed_by, confirmed_by_name, cancelled_by, cancelled_by_name, cancelled_at,
+                       cancel_reason, version
                 from purchase_orders where po_number = ?
                 """, poNumber);
     }

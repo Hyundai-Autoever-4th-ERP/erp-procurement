@@ -35,16 +35,22 @@ public record PurchaseOrderDetailResponse(
         LocalDateTime createdAt,
         @Schema(description = "확정자 사번 (확정 전이면 null)", example = "HQ001", nullable = true)
         String confirmedBy,
+        @Schema(description = "확정자 이름 (확정 시점 이름, 확정 전이면 null)", example = "김영희", nullable = true)
+        String confirmedByName,
         @Schema(description = "확정 시각 (확정 전이면 null)", example = "2026-11-19T14:00:00", nullable = true)
         LocalDateTime confirmedAt,
         @Schema(description = "입고 처리자 사번 (입고 전이면 null)", example = "HQ002", nullable = true)
         String receivedBy,
+        @Schema(description = "입고 처리자 이름 (입고 시점 이름, 입고 전이면 null)", example = "박철수", nullable = true)
+        String receivedByName,
         @Schema(description = "입고 시각 (입고 전이면 null)", example = "2026-11-30T11:00:00", nullable = true)
         LocalDateTime receivedAt,
         @Schema(description = "취소 시각 (취소되지 않았으면 null)", example = "2026-11-24T16:00:00", nullable = true)
         LocalDateTime cancelledAt,
         @Schema(description = "취소자 사번 (취소되지 않았으면 null)", example = "HQ001", nullable = true)
         String cancelledBy,
+        @Schema(description = "취소자 이름 (취소 시점 이름, 취소되지 않았으면 null)", example = "김영희", nullable = true)
+        String cancelledByName,
         @Schema(description = "취소 사유 (취소되지 않았으면 null)", example = "공급사 단종으로 발주 취소", nullable = true)
         String cancelReason,
         @Schema(description = "발주 버전 (수정·확정·취소할 때 그대로 보내고, 성공하면 응답의 새 버전으로 바꾼다)", example = "0")
@@ -67,11 +73,14 @@ public record PurchaseOrderDetailResponse(
                         purchaseOrder.getCreatedByName(),
                         purchaseOrder.getCreatedAt(),
                         purchaseOrder.getConfirmedBy(),
+                        purchaseOrder.getConfirmedByName(),
                         purchaseOrder.getConfirmedAt(),
                         purchaseOrder.getReceivedBy(),
+                        purchaseOrder.getReceivedByName(),
                         purchaseOrder.getReceivedAt(),
                         purchaseOrder.getCancelledAt(),
                         purchaseOrder.getCancelledBy(),
+                        purchaseOrder.getCancelledByName(),
                         purchaseOrder.getCancelReason(),
                         purchaseOrder.getVersion(),
                         purchaseOrder.getLines().stream().map(PurchaseOrderLineResponse::from).toList());

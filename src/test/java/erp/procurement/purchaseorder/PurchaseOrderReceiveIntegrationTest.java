@@ -104,6 +104,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RECEIVED"))
                 .andExpect(jsonPath("$.data.receivedBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.receivedByName").value("박철수"))
                 .andExpect(jsonPath("$.data.receivedAt").value(notNullValue()))
                 .andExpect(jsonPath("$.data.lines[0].receivedQuantity").value(3))
                 .andExpect(jsonPath("$.data.lines[1].receivedQuantity").value(1));
@@ -111,7 +112,8 @@ class PurchaseOrderReceiveIntegrationTest {
         verify(inventoryClient).inbound("PO-RCV-0002", "WH-HQ-001", "HQ002",
                 List.of(new InboundItem("OIL-FLT-001", 3), new InboundItem("AIR-FLT-002", 1)));
         Map<String, Object> row = savedRow("PO-RCV-0002");
-        assertThat(row).containsEntry("status", "RECEIVED").containsEntry("received_by", "HQ002");
+        assertThat(row).containsEntry("status", "RECEIVED").containsEntry("received_by", "HQ002")
+                .containsEntry("received_by_name", "박철수");
         assertThat(row.get("received_at")).isNotNull();
     }
 
@@ -288,7 +290,7 @@ class PurchaseOrderReceiveIntegrationTest {
 
     private Map<String, Object> savedRow(String poNumber) {
         return jdbcTemplate.queryForMap(
-                "select status, received_by, received_at from purchase_orders where po_number = ?", poNumber);
+                "select status, received_by, received_by_name, received_at from purchase_orders where po_number = ?", poNumber);
     }
 
     private long savedVersion(String poNumber) {
