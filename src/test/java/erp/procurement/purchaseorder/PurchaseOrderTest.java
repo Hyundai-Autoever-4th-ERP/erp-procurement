@@ -163,16 +163,16 @@ class PurchaseOrderTest {
     }
 
     @Test
-    @DisplayName("확정된 발주로 입고를 시작하면 입고 처리 중(RECEIVING)이 되고 입고 정보는 아직 비어 있다")
+    @DisplayName("확정된 발주로 입고를 시작하면 입고 처리 중(RECEIVING)이 되고 처음 누른 사람을 입고 처리자로 남기며 입고 시각·수량은 아직 비어 있다")
     void startReceiving_confirmed() {
         PurchaseOrder purchaseOrder = draftOrder();
         purchaseOrder.confirm("HQ001", "김영희", NOW);
 
-        purchaseOrder.startReceiving();
+        purchaseOrder.startReceiving("HQ002", "박철수");
 
         assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVING);
-        assertThat(purchaseOrder.getReceivedBy()).isNull();
-        assertThat(purchaseOrder.getReceivedByName()).isNull();
+        assertThat(purchaseOrder.getReceivedBy()).isEqualTo("HQ002");
+        assertThat(purchaseOrder.getReceivedByName()).isEqualTo("박철수");
         assertThat(purchaseOrder.getReceivedAt()).isNull();
         assertThat(purchaseOrder.getLines())
                 .extracting(PurchaseOrderLine::getReceivedQuantity)
@@ -180,13 +180,28 @@ class PurchaseOrderTest {
     }
 
     @Test
-    @DisplayName("입고 처리 중인 발주로 다시 입고를 시작하면 입고 처리 중 그대로다")
+    @DisplayName("입고 처리 중인 발주로 다른 직원이 다시 입고를 시작하면 입고 처리 중 그대로이고 처음 입고 처리자가 남는다")
     void startReceiving_receiving() {
         PurchaseOrder purchaseOrder = receivingOrder();
 
-        purchaseOrder.startReceiving();
+        purchaseOrder.startReceiving("HQ003", "최민수");
 
         assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVING);
+        assertThat(purchaseOrder.getReceivedBy()).isEqualTo("HQ002");
+        assertThat(purchaseOrder.getReceivedByName()).isEqualTo("박철수");
+    }
+
+    @Test
+    @DisplayName("입고를 되돌린 뒤 다시 입고를 시작하면 그때 누른 사람이 입고 처리자가 된다")
+    void startReceiving_afterCancelReceiving() {
+        PurchaseOrder purchaseOrder = receivingOrder();
+        purchaseOrder.cancelReceiving();
+
+        purchaseOrder.startReceiving("HQ003", "최민수");
+
+        assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVING);
+        assertThat(purchaseOrder.getReceivedBy()).isEqualTo("HQ003");
+        assertThat(purchaseOrder.getReceivedByName()).isEqualTo("최민수");
     }
 
     @Test
@@ -194,13 +209,13 @@ class PurchaseOrderTest {
     void startReceiving_invalidStatus() {
         PurchaseOrder draft = draftOrder();
         PurchaseOrder received = receivingOrder();
-        received.receive("HQ002", "박철수", NOW);
+        received.receive(NOW);
         PurchaseOrder cancelled = draftOrder();
         cancelled.cancel("HQ001", "김영희", NOW, "공급사 단종");
 
-        assertError(draft::startReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
-        assertError(received::startReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
-        assertError(cancelled::startReceiving, ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> draft.startReceiving("HQ002", "박철수"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> received.startReceiving("HQ002", "박철수"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> cancelled.startReceiving("HQ002", "박철수"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
     }
 
     @Test
@@ -208,7 +223,7 @@ class PurchaseOrderTest {
     void receive_receiving() {
         PurchaseOrder purchaseOrder = receivingOrder();
 
-        purchaseOrder.receive("HQ002", "박철수", LATER);
+        purchaseOrder.receive(LATER);
 
         assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.RECEIVED);
         assertThat(purchaseOrder.getReceivedBy()).isEqualTo("HQ002");
@@ -225,7 +240,7 @@ class PurchaseOrderTest {
         PurchaseOrder purchaseOrder = draftOrder();
         purchaseOrder.confirm("HQ001", "김영희", NOW);
 
-        assertError(() -> purchaseOrder.receive("HQ002", "박철수", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> purchaseOrder.receive(LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         assertThat(purchaseOrder.getStatus()).isEqualTo(PurchaseOrderStatus.CONFIRMED);
     }
 
@@ -234,7 +249,7 @@ class PurchaseOrderTest {
     void receive_draft() {
         PurchaseOrder purchaseOrder = draftOrder();
 
-        assertError(() -> purchaseOrder.receive("HQ002", "박철수", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> purchaseOrder.receive(LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         assertThat(purchaseOrder.getLines())
                 .extracting(PurchaseOrderLine::getReceivedQuantity)
                 .containsExactly(0);
@@ -244,9 +259,9 @@ class PurchaseOrderTest {
     @DisplayName("이미 입고한 발주는 다시 입고할 수 없다")
     void receive_alreadyReceived() {
         PurchaseOrder purchaseOrder = receivingOrder();
-        purchaseOrder.receive("HQ002", "박철수", NOW);
+        purchaseOrder.receive(NOW);
 
-        assertError(() -> purchaseOrder.receive("HQ002", "박철수", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> purchaseOrder.receive(LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         assertThat(purchaseOrder.getReceivedAt()).isEqualTo(NOW);
     }
 
@@ -256,11 +271,11 @@ class PurchaseOrderTest {
         PurchaseOrder purchaseOrder = draftOrder();
         purchaseOrder.cancel("HQ001", "김영희", NOW, "공급사 단종");
 
-        assertError(() -> purchaseOrder.receive("HQ002", "박철수", LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
+        assertError(() -> purchaseOrder.receive(LATER), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
     }
 
     @Test
-    @DisplayName("입고 처리 중인 발주를 되돌리면 확정(CONFIRMED)으로 돌아간다")
+    @DisplayName("입고 처리 중인 발주를 되돌리면 확정(CONFIRMED)으로 돌아가고 남겨 둔 입고 처리자도 비운다")
     void cancelReceiving_receiving() {
         PurchaseOrder purchaseOrder = receivingOrder();
 
@@ -295,7 +310,7 @@ class PurchaseOrderTest {
     @DisplayName("입고한 발주는 취소할 수 없다")
     void cancel_received() {
         PurchaseOrder purchaseOrder = receivingOrder();
-        purchaseOrder.receive("HQ002", "박철수", NOW);
+        purchaseOrder.receive(NOW);
 
         assertError(() -> purchaseOrder.cancel("HQ001", "김영희", LATER, "중복 입고"), ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
     }
@@ -465,7 +480,7 @@ class PurchaseOrderTest {
     private PurchaseOrder receivingOrder() {
         PurchaseOrder purchaseOrder = draftOrder();
         purchaseOrder.confirm("HQ001", "김영희", NOW);
-        purchaseOrder.startReceiving();
+        purchaseOrder.startReceiving("HQ002", "박철수");
         return purchaseOrder;
     }
 

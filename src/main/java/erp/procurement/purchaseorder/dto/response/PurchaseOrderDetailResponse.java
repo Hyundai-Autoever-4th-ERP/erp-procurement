@@ -60,6 +60,8 @@ public record PurchaseOrderDetailResponse(
 ) {
 
         public static PurchaseOrderDetailResponse from(PurchaseOrder purchaseOrder) {
+                // 입고를 시작했지만 재고 반영 전(RECEIVING)이면 입고 처리자를 보여 주지 않는다
+                boolean received = purchaseOrder.getStatus() == PurchaseOrderStatus.RECEIVED;
                 return new PurchaseOrderDetailResponse(
                         purchaseOrder.getPoNumber(),
                         purchaseOrder.getVendor().getCode(),
@@ -75,8 +77,8 @@ public record PurchaseOrderDetailResponse(
                         purchaseOrder.getConfirmedBy(),
                         purchaseOrder.getConfirmedByName(),
                         purchaseOrder.getConfirmedAt(),
-                        purchaseOrder.getReceivedBy(),
-                        purchaseOrder.getReceivedByName(),
+                        received ? purchaseOrder.getReceivedBy() : null,
+                        received ? purchaseOrder.getReceivedByName() : null,
                         purchaseOrder.getReceivedAt(),
                         purchaseOrder.getCancelledAt(),
                         purchaseOrder.getCancelledBy(),

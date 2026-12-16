@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -198,7 +199,7 @@ class PurchaseOrderReceiveIntegrationTest {
     }
 
     @Test
-    @DisplayName("Inventory 결과를 확인하지 못하면 503이고 발주는 입고 처리 중(RECEIVING)으로 남는다")
+    @DisplayName("Inventory 결과를 확인하지 못하면 503이고 발주는 입고 처리 중(RECEIVING)으로 남으며, 처음 입고 처리자는 저장되지만 상세에는 아직 보이지 않는다")
     void receive_inventoryUnavailable() throws Exception {
         doThrow(new BusinessException(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE))
                 .when(inventoryClient).inbound(any(), any(), any(), any());
@@ -207,7 +208,14 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("INVENTORY_SERVICE_UNAVAILABLE"));
 
-        assertThat(savedRow("PO-RCV-0002")).containsEntry("status", "RECEIVING").containsEntry("received_by", null);
+        assertThat(savedRow("PO-RCV-0002"))
+                .containsEntry("status", "RECEIVING")
+                .containsEntry("received_by", "HQ002")
+                .containsEntry("received_by_name", "박철수");
+        mockMvc.perform(get(URL + "/PO-RCV-0002"))
+                .andExpect(jsonPath("$.data.status").value("RECEIVING"))
+                .andExpect(jsonPath("$.data.receivedBy").doesNotExist())
+                .andExpect(jsonPath("$.data.receivedByName").doesNotExist());
     }
 
     @Test
@@ -220,7 +228,54 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("INVALID_RECEIVING_WAREHOUSE"));
 
-        assertThat(savedRow("PO-RCV-0002")).containsEntry("status", "CONFIRMED").containsEntry("received_by", null);
+        assertThat(savedRow("PO-RCV-0002"))
+                .containsEntry("status", "CONFIRMED")
+                .containsEntry("received_by", null)
+                .containsEntry("received_by_name", null);
+    }
+
+    @Test
+    @DisplayName("재고 반영 뒤 응답이 유실되어 다른 직원이 다시 입고하면, 처음 입고한 직원으로 Inventory에 요청하고 입고 처리자도 처음 직원으로 남는다")
+    void receive_responseLost_retryByOtherStaff_keepsFirstReceiver() throws Exception {
+        doThrow(new BusinessException(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE))
+                .doNothing()
+                .when(inventoryClient).inbound(any(), any(), any(), any());
+
+        mockMvc.perform(receive("PO-RCV-0002", 0))
+                .andExpect(status().isServiceUnavailable());
+        long receivingVersion = savedVersion("PO-RCV-0002");
+
+        mockMvc.perform(receive("PO-RCV-0002", receivingVersion).header(HttpHeaders.AUTHORIZATION, otherStaff()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("RECEIVED"))
+                .andExpect(jsonPath("$.data.receivedBy").value("HQ002"))
+                .andExpect(jsonPath("$.data.receivedByName").value("박철수"));
+
+        verify(inventoryClient, times(2)).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), eq("HQ002"), anyList());
+        verify(inventoryClient, never()).inbound(anyString(), anyString(), eq("HQ003"), anyList());
+        assertThat(savedRow("PO-RCV-0002"))
+                .containsEntry("status", "RECEIVED")
+                .containsEntry("received_by", "HQ002")
+                .containsEntry("received_by_name", "박철수");
+    }
+
+    @Test
+    @DisplayName("입고 창고 오류로 확정 상태로 되돌아간 뒤 다른 직원이 입고하면, 그 직원으로 Inventory에 요청하고 입고 처리자가 된다")
+    void receive_afterInvalidWarehouse_otherStaffBecomesReceiver() throws Exception {
+        doThrow(new BusinessException(ErrorCode.INVALID_RECEIVING_WAREHOUSE))
+                .doNothing()
+                .when(inventoryClient).inbound(any(), any(), any(), any());
+
+        mockMvc.perform(receive("PO-RCV-0002", 0))
+                .andExpect(status().isConflict());
+        long confirmedVersion = savedVersion("PO-RCV-0002");
+
+        mockMvc.perform(receive("PO-RCV-0002", confirmedVersion).header(HttpHeaders.AUTHORIZATION, otherStaff()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.receivedBy").value("HQ003"))
+                .andExpect(jsonPath("$.data.receivedByName").value("최민수"));
+
+        verify(inventoryClient).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), eq("HQ003"), anyList());
     }
 
     @Test
@@ -259,6 +314,13 @@ class PurchaseOrderReceiveIntegrationTest {
         verify(inventoryClient, times(2)).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), anyString(), anyList());
         assertThat(stockIncreases).hasValue(1);
         assertThat(savedRow("PO-RCV-0002")).containsEntry("status", "RECEIVED");
+    }
+
+    private static String otherStaff() {
+        Map<String, Object> claims = TestTokens.claims("HQ_STAFF");
+        claims.put("sub", "HQ003");
+        claims.put("name", "최민수");
+        return "Bearer " + TestTokens.token(claims);
     }
 
     private MockHttpServletRequestBuilder receive(String poNumber, long version) {
