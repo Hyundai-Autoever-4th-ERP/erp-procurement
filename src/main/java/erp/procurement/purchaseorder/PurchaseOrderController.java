@@ -67,7 +67,7 @@ public class PurchaseOrderController implements PurchaseOrderApi {
     public ApiResult<PurchaseOrderDetailResponse> confirmPurchaseOrder(AuthUser user, String poNumber,
                                                                        PurchaseOrderConfirmRequest request) {
         return ApiResult.success(
-                purchaseOrderService.confirmPurchaseOrder(poNumber, request.version(), user.employeeNumber()));
+                purchaseOrderService.confirmPurchaseOrder(poNumber, request.version(), user.employeeNumber(), user.name()));
     }
 
     // 취소 (PO-03 상태별 액션) → 취소자는 로그인 사용자, 사유는 요청 본문
@@ -75,7 +75,7 @@ public class PurchaseOrderController implements PurchaseOrderApi {
     public ApiResult<PurchaseOrderDetailResponse> cancelPurchaseOrder(AuthUser user, String poNumber,
                                                                       PurchaseOrderCancelRequest request) {
         return ApiResult.success(purchaseOrderService.cancelPurchaseOrder(
-                poNumber, request.version(), user.employeeNumber(), request.reason()));
+                poNumber, request.version(), user.employeeNumber(), user.name(), request.reason()));
     }
 
     // 입고 (PO-03 상태별 액션) → 입고자는 로그인 사용자
@@ -83,6 +83,6 @@ public class PurchaseOrderController implements PurchaseOrderApi {
     public ApiResult<PurchaseOrderDetailResponse> receivePurchaseOrder(AuthUser user, String poNumber,
                                                                        PurchaseOrderReceiveRequest request) {
         return ApiResult.success(
-                purchaseOrderService.receivePurchaseOrder(poNumber, request.version(), user.employeeNumber()));
+                purchaseOrderService.receivePurchaseOrder(poNumber, request.version(), user.employeeNumber(), user.name()));
     }
 }
