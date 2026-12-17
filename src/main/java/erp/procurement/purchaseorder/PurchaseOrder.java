@@ -54,37 +54,34 @@ public class PurchaseOrder {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    // 확정자 사번, 확정 시각, 공급사 전달 시각
+    // 확정자 사번, 확정 시점 이름, 확정 시각, 공급사 전달 시각
     private String confirmedBy;
+
+    private String confirmedByName;
 
     private LocalDateTime confirmedAt;
 
     private LocalDateTime orderedAt;
 
-    // 확정자 이름 (확정 시점 이름, 확정 전에는 null)
-    private String confirmedByName;
-
     // 도착 예정일 (납기 희망일)
     private LocalDate expectedArrival;
 
-    // 입고 시각, 입고 처리자 사번
+    // 입고 시각, 입고 처리자 사번, 입고 처리자 이름 (처리자는 처음 입고를 누른 사람)
     private LocalDateTime receivedAt;
 
     private String receivedBy;
 
-    // 입고 처리자 이름 (입고 시점 이름, 입고 전에는 null)
     private String receivedByName;
 
     // 취소 시각
     private LocalDateTime cancelledAt;
 
-    // 취소자 사번, 취소 사유
+    // 취소자 사번, 취소 시점 이름, 취소 사유
     private String cancelledBy;
 
-    private String cancelReason;
-
-    // 취소자 이름 (취소 시점 이름, 취소 전에는 null)
     private String cancelledByName;
+
+    private String cancelReason;
 
     // 총액 (품목별 단가 × 수량의 합, 부가세 별도)
     @Column(nullable = false, precision = 18, scale = 2)
