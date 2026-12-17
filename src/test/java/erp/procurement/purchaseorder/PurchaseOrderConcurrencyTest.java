@@ -92,9 +92,9 @@ class PurchaseOrderConcurrencyTest {
             PurchaseOrder purchaseOrder = purchaseOrderRepository.findByPoNumber(PO_NUMBER).orElseThrow();
 
             requestB.executeWithoutResult(inner ->
-                    purchaseOrderService.cancelPurchaseOrder(PO_NUMBER, 0L, "HQ001", "공급사 단종"));
+                    purchaseOrderService.cancelPurchaseOrder(PO_NUMBER, 0L, "HQ001", "김영희", "공급사 단종"));
 
-            purchaseOrder.confirm("HQ002", LocalDateTime.now());
+            purchaseOrder.confirm("HQ002", "박철수", LocalDateTime.now());
         })).isInstanceOf(OptimisticLockingFailureException.class);
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
@@ -121,7 +121,7 @@ class PurchaseOrderConcurrencyTest {
 
         List<Throwable> failures = runTogether(
                 () -> purchaseOrderService.updatePurchaseOrder(PO_NUMBER, revise),
-                () -> purchaseOrderService.confirmPurchaseOrder(PO_NUMBER, 0L, "HQ001"));
+                () -> purchaseOrderService.confirmPurchaseOrder(PO_NUMBER, 0L, "HQ001", "김영희"));
 
         assertThat(failures).singleElement()
                 .isInstanceOf(BusinessException.class)
@@ -143,8 +143,8 @@ class PurchaseOrderConcurrencyTest {
                 PO_NUMBER);
 
         List<Throwable> failures = runTogether(
-                () -> purchaseOrderService.receivePurchaseOrder(PO_NUMBER, 0L, "HQ002"),
-                () -> purchaseOrderService.receivePurchaseOrder(PO_NUMBER, 0L, "HQ003"));
+                () -> purchaseOrderService.receivePurchaseOrder(PO_NUMBER, 0L, "HQ002", "박철수"),
+                () -> purchaseOrderService.receivePurchaseOrder(PO_NUMBER, 0L, "HQ003", "최민수"));
 
         assertThat(failures).hasSize(1);
         assertThat(failures.getFirst())

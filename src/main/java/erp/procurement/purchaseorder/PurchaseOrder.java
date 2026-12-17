@@ -54,8 +54,10 @@ public class PurchaseOrder {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
-    // 확정자 사번, 확정 시각, 공급사 전달 시각
+    // 확정자 사번, 확정 시점 이름, 확정 시각, 공급사 전달 시각
     private String confirmedBy;
+
+    private String confirmedByName;
 
     private LocalDateTime confirmedAt;
 
@@ -64,16 +66,20 @@ public class PurchaseOrder {
     // 도착 예정일 (납기 희망일)
     private LocalDate expectedArrival;
 
-    // 입고 시각, 입고 처리자 사번
+    // 입고 시각, 입고 처리자 사번, 입고 처리자 이름 (처리자는 처음 입고를 누른 사람)
     private LocalDateTime receivedAt;
 
     private String receivedBy;
 
+    private String receivedByName;
+
     // 취소 시각
     private LocalDateTime cancelledAt;
 
-    // 취소자 사번, 취소 사유
+    // 취소자 사번, 취소 시점 이름, 취소 사유
     private String cancelledBy;
+
+    private String cancelledByName;
 
     private String cancelReason;
 
@@ -138,7 +144,7 @@ public class PurchaseOrder {
     }
 
     // 확정: 작성 중(DRAFT)인 발주만 확정할 수 있고, 거래가 중단된 공급사에는 확정할 수 없다
-    public void confirm(String confirmedBy, LocalDateTime confirmedAt) {
+    public void confirm(String confirmedBy, String confirmedByName, LocalDateTime confirmedAt) {
         if (status != PurchaseOrderStatus.DRAFT) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
@@ -147,41 +153,51 @@ public class PurchaseOrder {
         }
         this.status = PurchaseOrderStatus.CONFIRMED;
         this.confirmedBy = confirmedBy;
+        this.confirmedByName = confirmedByName;
         this.confirmedAt = confirmedAt;
     }
 
     // 입고 시작: 확정(CONFIRMED)된 발주를 입고 처리 중(RECEIVING)으로 바꾼다
     // Inventory 결과를 모르는 동안 취소되지 않도록 재고 반영을 요청하기 전에 먼저 저장한다
     // 이미 입고 처리 중이면 그대로 둔다 (응답을 받지 못한 입고를 다시 요청하는 경우)
-    public void startReceiving() {
+    // 처음 입고를 누른 사람을 입고 처리자로 남기고, 다른 직원이 다시 입고해도 처음 처리자를 그대로 둔다
+    // (Inventory 재고 이력의 처리자와 발주의 입고 처리자가 같도록)
+    public void startReceiving(String receivedBy, String receivedByName) {
         if (status != PurchaseOrderStatus.CONFIRMED && status != PurchaseOrderStatus.RECEIVING) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
         this.status = PurchaseOrderStatus.RECEIVING;
+        if (this.receivedBy == null) {
+            this.receivedBy = receivedBy;
+            this.receivedByName = receivedByName;
+        }
     }
 
     // 입고 완료: Inventory가 재고 반영을 확인해 준 입고 처리 중(RECEIVING) 발주만 완료할 수 있고,
     // 전량 입고라 품목별 입고 수량을 발주 수량으로 채운다
-    public void receive(String receivedBy, LocalDateTime receivedAt) {
+    // 입고 처리자는 입고를 시작할 때 남긴 사람이다
+    public void receive(LocalDateTime receivedAt) {
         if (status != PurchaseOrderStatus.RECEIVING) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
         lines.forEach(PurchaseOrderLine::receiveAll);
         this.status = PurchaseOrderStatus.RECEIVED;
-        this.receivedBy = receivedBy;
         this.receivedAt = receivedAt;
     }
 
     // 입고 되돌리기: Inventory가 입고를 거절해 재고가 바뀌지 않은 게 확실할 때만 확정(CONFIRMED)으로 되돌린다
+    // 입고를 시작할 때 남긴 처리자도 비운다 (다음 입고는 그때 누른 사람이 처리자가 된다)
     public void cancelReceiving() {
         if (status != PurchaseOrderStatus.RECEIVING) {
             throw new BusinessException(ErrorCode.PURCHASE_ORDER_INVALID_STATUS);
         }
         this.status = PurchaseOrderStatus.CONFIRMED;
+        this.receivedBy = null;
+        this.receivedByName = null;
     }
 
     // 취소: 입고 전(DRAFT, CONFIRMED)인 발주만 취소할 수 있고, 취소 사유는 반드시 남긴다
-    public void cancel(String cancelledBy, LocalDateTime cancelledAt, String cancelReason) {
+    public void cancel(String cancelledBy, String cancelledByName, LocalDateTime cancelledAt, String cancelReason) {
         if (cancelReason == null || cancelReason.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
@@ -194,6 +210,7 @@ public class PurchaseOrder {
         }
         this.status = PurchaseOrderStatus.CANCELLED;
         this.cancelledBy = cancelledBy;
+        this.cancelledByName = cancelledByName;
         this.cancelledAt = cancelledAt;
         this.cancelReason = cancelReason;
     }

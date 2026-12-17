@@ -73,4 +73,19 @@ SET cancelled_by = 'HQ001', cancel_reason = '수요 재검토로 취소'
 WHERE po_number = 'PO-2026-0006'
   AND status = 'CANCELLED'
   AND cancel_reason IS NULL;
+
+-- 데모 발주의 확정자·입고 처리자·취소자 이름: 비어 있을 때만 사번에 맞는 데모 사용자 이름으로 채운다
+-- (이름 컬럼이 생기기 전에 데모 데이터를 넣은 DB도 함께 채운다)
+WITH demo_user (employee_number, name) AS (
+    VALUES ('HQ001', '김영희'), ('HQ002', '박철수')
+)
+UPDATE purchase_orders po
+SET confirmed_by_name = COALESCE(po.confirmed_by_name,
+        (SELECT u.name FROM demo_user u WHERE u.employee_number = po.confirmed_by)),
+    received_by_name = COALESCE(po.received_by_name,
+        (SELECT u.name FROM demo_user u WHERE u.employee_number = po.received_by)),
+    cancelled_by_name = COALESCE(po.cancelled_by_name,
+        (SELECT u.name FROM demo_user u WHERE u.employee_number = po.cancelled_by))
+WHERE po.po_number IN ('PO-2026-0001', 'PO-2026-0002', 'PO-2026-0003',
+                       'PO-2026-0004', 'PO-2026-0005', 'PO-2026-0006');
 COMMIT;
