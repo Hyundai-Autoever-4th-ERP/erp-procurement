@@ -110,7 +110,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(jsonPath("$.data.lines[0].receivedQuantity").value(3))
                 .andExpect(jsonPath("$.data.lines[1].receivedQuantity").value(1));
 
-        verify(inventoryClient).inbound("PO-RCV-0002", "WH-HQ-001", "HQ002",
+        verify(inventoryClient).inbound("PO-RCV-0002", "WH-HQ-001", "HQ002", "박철수",
                 List.of(new InboundItem("OIL-FLT-001", 3), new InboundItem("AIR-FLT-002", 1)));
         Map<String, Object> row = savedRow("PO-RCV-0002");
         assertThat(row).containsEntry("status", "RECEIVED").containsEntry("received_by", "HQ002")
@@ -126,7 +126,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(jsonPath("$.data.status").value("RECEIVED"))
                 .andExpect(jsonPath("$.data.lines[0].receivedQuantity").value(5));
 
-        verify(inventoryClient).inbound("PO-RCV-0003", "WH-HQ-001", "HQ002",
+        verify(inventoryClient).inbound("PO-RCV-0003", "WH-HQ-001", "HQ002", "박철수",
                 List.of(new InboundItem("OIL-FLT-001", 5)));
     }
 
@@ -153,7 +153,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PURCHASE_ORDER_INVALID_STATUS"));
 
-        verify(inventoryClient, times(1)).inbound(anyString(), anyString(), anyString(), anyList());
+        verify(inventoryClient, times(1)).inbound(anyString(), anyString(), anyString(), any(), anyList());
     }
 
     @Test
@@ -202,7 +202,7 @@ class PurchaseOrderReceiveIntegrationTest {
     @DisplayName("Inventory 결과를 확인하지 못하면 503이고 발주는 입고 처리 중(RECEIVING)으로 남으며, 처음 입고 처리자는 저장되지만 상세에는 아직 보이지 않는다")
     void receive_inventoryUnavailable() throws Exception {
         doThrow(new BusinessException(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE))
-                .when(inventoryClient).inbound(any(), any(), any(), any());
+                .when(inventoryClient).inbound(any(), any(), any(), any(), any());
 
         mockMvc.perform(receive("PO-RCV-0002", 0))
                 .andExpect(status().isServiceUnavailable())
@@ -222,7 +222,7 @@ class PurchaseOrderReceiveIntegrationTest {
     @DisplayName("입고 창고가 활성 본사 창고가 아니면 409이고 재고가 바뀌지 않았으므로 발주는 CONFIRMED로 되돌아간다")
     void receive_invalidWarehouse() throws Exception {
         doThrow(new BusinessException(ErrorCode.INVALID_RECEIVING_WAREHOUSE))
-                .when(inventoryClient).inbound(any(), any(), any(), any());
+                .when(inventoryClient).inbound(any(), any(), any(), any(), any());
 
         mockMvc.perform(receive("PO-RCV-0002", 0))
                 .andExpect(status().isConflict())
@@ -235,11 +235,11 @@ class PurchaseOrderReceiveIntegrationTest {
     }
 
     @Test
-    @DisplayName("재고 반영 뒤 응답이 유실되어 다른 직원이 다시 입고하면, 처음 입고한 직원으로 Inventory에 요청하고 입고 처리자도 처음 직원으로 남는다")
+    @DisplayName("재고 반영 뒤 응답이 유실되어 다른 직원이 다시 입고하면, 처음 입고한 직원의 사번·이름으로 Inventory에 요청하고 입고 처리자도 처음 직원으로 남는다")
     void receive_responseLost_retryByOtherStaff_keepsFirstReceiver() throws Exception {
         doThrow(new BusinessException(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE))
                 .doNothing()
-                .when(inventoryClient).inbound(any(), any(), any(), any());
+                .when(inventoryClient).inbound(any(), any(), any(), any(), any());
 
         mockMvc.perform(receive("PO-RCV-0002", 0))
                 .andExpect(status().isServiceUnavailable());
@@ -251,8 +251,9 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(jsonPath("$.data.receivedBy").value("HQ002"))
                 .andExpect(jsonPath("$.data.receivedByName").value("박철수"));
 
-        verify(inventoryClient, times(2)).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), eq("HQ002"), anyList());
-        verify(inventoryClient, never()).inbound(anyString(), anyString(), eq("HQ003"), anyList());
+        verify(inventoryClient, times(2)).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), eq("HQ002"), eq("박철수"), anyList());
+        verify(inventoryClient, never()).inbound(anyString(), anyString(), eq("HQ003"), any(), anyList());
+        verify(inventoryClient, never()).inbound(anyString(), anyString(), anyString(), eq("최민수"), anyList());
         assertThat(savedRow("PO-RCV-0002"))
                 .containsEntry("status", "RECEIVED")
                 .containsEntry("received_by", "HQ002")
@@ -264,7 +265,7 @@ class PurchaseOrderReceiveIntegrationTest {
     void receive_afterInvalidWarehouse_otherStaffBecomesReceiver() throws Exception {
         doThrow(new BusinessException(ErrorCode.INVALID_RECEIVING_WAREHOUSE))
                 .doNothing()
-                .when(inventoryClient).inbound(any(), any(), any(), any());
+                .when(inventoryClient).inbound(any(), any(), any(), any(), any());
 
         mockMvc.perform(receive("PO-RCV-0002", 0))
                 .andExpect(status().isConflict());
@@ -275,7 +276,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(jsonPath("$.data.receivedBy").value("HQ003"))
                 .andExpect(jsonPath("$.data.receivedByName").value("최민수"));
 
-        verify(inventoryClient).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), eq("HQ003"), anyList());
+        verify(inventoryClient).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), eq("HQ003"), eq("최민수"), anyList());
     }
 
     @Test
@@ -292,7 +293,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 throw new BusinessException(ErrorCode.INVENTORY_SERVICE_UNAVAILABLE);
             }
             return null;
-        }).when(inventoryClient).inbound(any(), any(), any(), any());
+        }).when(inventoryClient).inbound(any(), any(), any(), any(), any());
 
         mockMvc.perform(receive("PO-RCV-0002", 0))
                 .andExpect(status().isServiceUnavailable());
@@ -311,7 +312,7 @@ class PurchaseOrderReceiveIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RECEIVED"));
 
-        verify(inventoryClient, times(2)).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), anyString(), anyList());
+        verify(inventoryClient, times(2)).inbound(eq("PO-RCV-0002"), eq("WH-HQ-001"), anyString(), any(), anyList());
         assertThat(stockIncreases).hasValue(1);
         assertThat(savedRow("PO-RCV-0002")).containsEntry("status", "RECEIVED");
     }
