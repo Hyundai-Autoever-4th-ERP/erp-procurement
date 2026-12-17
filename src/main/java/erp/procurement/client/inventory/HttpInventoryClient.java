@@ -41,12 +41,13 @@ public class HttpInventoryClient implements InventoryClient {
     // POST /internal/inventory/inbounds (201 처음 반영, 200 이미 처리된 번호 → 둘 다 성공)
     // 입고 창고 오류(400)는 409, 그 밖의 응답(200·201이 아닌 2xx·3xx 포함)·타임아웃·연결 실패는 503
     @Override
-    public void inbound(String referenceNo, String warehouseCode, String performedBy, List<InboundItem> items) {
+    public void inbound(String referenceNo, String warehouseCode, String performedBy, String performedByName,
+                        List<InboundItem> items) {
         try {
             restClient.post()
                     .uri("/internal/inventory/inbounds")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(new InboundRequest(referenceNo, warehouseCode, performedBy, items))
+                    .body(new InboundRequest(referenceNo, warehouseCode, performedBy, performedByName, items))
                     .retrieve()
                     .onStatus(status -> !isSuccess(status), (request, response) -> {
                         String body = new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -67,6 +68,7 @@ public class HttpInventoryClient implements InventoryClient {
     }
 
     // Inventory 입고 요청 본문
-    record InboundRequest(String referenceNo, String warehouseCode, String performedBy, List<InboundItem> items) {
+    record InboundRequest(String referenceNo, String warehouseCode, String performedBy, String performedByName,
+                          List<InboundItem> items) {
     }
 }

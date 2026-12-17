@@ -60,9 +60,9 @@ class HttpInventoryClientTest {
     }
 
     @Test
-    @DisplayName("발주번호를 입고 번호로, 입고 창고·처리자·품목별 수량을 JSON으로 보낸다")
+    @DisplayName("발주번호를 입고 번호로, 입고 창고·처리자 사번과 이름·품목별 수량을 JSON으로 보낸다")
     void inbound() {
-        inventoryClient.inbound("PO-2026-0001", "WH-HQ-001", "HQ002",
+        inventoryClient.inbound("PO-2026-0001", "WH-HQ-001", "HQ002", "박철수",
                 List.of(new InboundItem("OIL-FLT-001", 3), new InboundItem("AIR-FLT-002", 1)));
 
         assertThat(receivedMethod.get()).isEqualTo("POST");
@@ -71,6 +71,7 @@ class HttpInventoryClientTest {
         assertThat((String) JsonPath.read(body, "$.referenceNo")).isEqualTo("PO-2026-0001");
         assertThat((String) JsonPath.read(body, "$.warehouseCode")).isEqualTo("WH-HQ-001");
         assertThat((String) JsonPath.read(body, "$.performedBy")).isEqualTo("HQ002");
+        assertThat((String) JsonPath.read(body, "$.performedByName")).isEqualTo("박철수");
         assertThat((List<String>) JsonPath.read(body, "$.items[*].sku")).containsExactly("OIL-FLT-001", "AIR-FLT-002");
         assertThat((List<Integer>) JsonPath.read(body, "$.items[*].quantity")).containsExactly(3, 1);
     }
@@ -81,7 +82,7 @@ class HttpInventoryClientTest {
     void success(int status) {
         responseStatus.set(status);
 
-        assertThatCode(() -> inventoryClient.inbound("PO-2026-0001", "WH-HQ-001", "HQ002",
+        assertThatCode(() -> inventoryClient.inbound("PO-2026-0001", "WH-HQ-001", "HQ002", "박철수",
                 List.of(new InboundItem("OIL-FLT-001", 3)))).doesNotThrowAnyException();
     }
 
@@ -145,7 +146,7 @@ class HttpInventoryClientTest {
     }
 
     private void assertError(ErrorCode errorCode) {
-        assertThatThrownBy(() -> inventoryClient.inbound("PO-2026-0001", "WH-HQ-001", "HQ002",
+        assertThatThrownBy(() -> inventoryClient.inbound("PO-2026-0001", "WH-HQ-001", "HQ002", "박철수",
                 List.of(new InboundItem("OIL-FLT-001", 3))))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(errorCode);

@@ -11,6 +11,7 @@ import java.util.List;
 public class NoOpInventoryClient implements InventoryClient {
 
     @Override
-    public void inbound(String referenceNo, String warehouseCode, String performedBy, List<InboundItem> items) {
+    public void inbound(String referenceNo, String warehouseCode, String performedBy, String performedByName,
+                        List<InboundItem> items) {
     }
 }
