@@ -227,12 +227,13 @@ public class PurchaseOrderService {
                     .map(line -> new InboundItem(line.getSku(), line.getQuantity()))
                     .toList();
             return new ReceivingAttempt(purchaseOrder.getVersion(), purchaseOrder.getTargetWarehouseCode(),
-                    purchaseOrder.getReceivedBy(), items);
+                    purchaseOrder.getReceivedBy(), purchaseOrder.getReceivedByName(), items);
         });
 
         // 2. 재고 반영 요청 (발주번호를 입고 번호로 보내므로 다시 요청해도 Inventory는 한 번만 반영)
         try {
-            inventoryClient.inbound(poNumber, attempt.warehouseCode(), attempt.receivedBy(), attempt.items());
+            inventoryClient.inbound(poNumber, attempt.warehouseCode(), attempt.receivedBy(), attempt.receivedByName(),
+                    attempt.items());
         } catch (BusinessException e) {
             // Inventory가 입고 창고를 거절했으면 이번 시도로는 재고가 바뀌지 않았으므로 확정 상태로 되돌린다
             // 단, 그 사이 다른 입고 시도가 시작됐으면(버전이 바뀜) 그 시도의 결과를 모르므로 되돌리지 않는다
@@ -410,6 +411,7 @@ public class PurchaseOrderService {
 
     // 입고 시도 하나의 정보: 입고 처리 중으로 바꾼 뒤의 버전(어느 시도의 응답인지 구분), Inventory에 보낼 내용
     // (트랜잭션이 끝난 뒤에도 쓰도록 값으로 꺼내 둔다)
-    private record ReceivingAttempt(Long version, String warehouseCode, String receivedBy, List<InboundItem> items) {
+    private record ReceivingAttempt(Long version, String warehouseCode, String receivedBy, String receivedByName,
+                                    List<InboundItem> items) {
     }
 }

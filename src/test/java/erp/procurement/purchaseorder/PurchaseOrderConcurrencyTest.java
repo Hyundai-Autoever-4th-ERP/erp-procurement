@@ -150,7 +150,7 @@ class PurchaseOrderConcurrencyTest {
         assertThat(failures.getFirst())
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.CONCURRENT_MODIFICATION);
-        verify(inventoryClient, times(1)).inbound(anyString(), anyString(), anyString(), anyList());
+        verify(inventoryClient, times(1)).inbound(anyString(), anyString(), anyString(), anyString(), anyList());
         assertThat(jdbcTemplate.queryForObject("select status from purchase_orders where po_number = ?", String.class, PO_NUMBER))
                 .isEqualTo("RECEIVED");
     }
