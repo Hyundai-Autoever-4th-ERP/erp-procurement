@@ -74,4 +74,57 @@ ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS confirmed_by_name VARCHAR(1
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_by_name VARCHAR(100);
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_by_name VARCHAR(100);
 
+-- 업무 변경이 커밋된 뒤에만 전송기가 이 행을 볼 수 있다.
+CREATE TABLE IF NOT EXISTS notification_outbox (
+    event_id VARCHAR(100) PRIMARY KEY,
+    event_type VARCHAR(40) NOT NULL,
+    source_id TEXT NOT NULL,
+    recipient VARCHAR(40),
+    occurred_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    recipients TEXT[],
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'PROCESSING', 'RETRY', 'SENT', 'FAILED')),
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    last_error VARCHAR(60)
+);
+
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_due
+    ON notification_outbox (next_attempt_at)
+    WHERE status IN ('PENDING', 'RETRY', 'PROCESSING');
+
+CREATE OR REPLACE FUNCTION enqueue_procurement_notification() RETURNS TRIGGER
+LANGUAGE plpgsql AS '
+DECLARE
+    kind TEXT;
+    happened TIMESTAMP;
+BEGIN
+    IF OLD.status = ''DRAFT'' AND NEW.status = ''CONFIRMED'' THEN
+        kind := ''PO_CONFIRMED'';
+        happened := NEW.confirmed_at;
+    ELSIF OLD.status <> NEW.status AND NEW.status = ''RECEIVED'' THEN
+        kind := ''PO_RECEIVED'';
+        happened := NEW.received_at;
+    ELSE
+        RETURN NEW;
+    END IF;
+
+    INSERT INTO notification_outbox (event_id, event_type, source_id, recipient, occurred_at)
+    VALUES (kind || '':'' || NEW.po_number, kind, NEW.po_number,
+            CASE WHEN kind = ''PO_CONFIRMED'' THEN NEW.created_by END,
+            happened AT TIME ZONE ''Asia/Seoul'')
+    ON CONFLICT (event_id) DO NOTHING;
+    RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+    -- 알림 저장 장애로 본 업무까지 롤백하지 않는다. 업무 데이터는 로그에 남기지 않는다.
+    RAISE WARNING ''notification_outbox procurement failed (SQLSTATE %)'', SQLSTATE;
+    RETURN NEW;
+END;
+';
+
+CREATE OR REPLACE TRIGGER enqueue_procurement_notification
+    AFTER UPDATE OF status ON purchase_orders
+    FOR EACH ROW EXECUTE FUNCTION enqueue_procurement_notification();
+
 COMMIT;
