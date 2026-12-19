@@ -51,6 +51,10 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PurchaseOrder> findForUpdateByPoNumber(String poNumber);
 
+    // 잠금 획득 후 별도 SELECT로 직전 트랜잭션이 커밋한 순번을 읽는다.
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(20559, :year)", nativeQuery = true)
+    int lockNumberYear(@Param("year") int year);
+
     // 해당 연도 발주번호 순번 중 가장 큰 값 (예: PO-2026-0007 → 7, 없으면 빈 값)
     // 문자열로 비교하면 "9999"가 "10000"보다 크게 잡히므로 뒤쪽 순번을 숫자로 바꿔 비교한다
     @Query("""
