@@ -379,6 +379,7 @@ public class PurchaseOrderService {
     // 순번은 "PO-2026-" 다음 글자부터라서 시작 위치는 접두어 길이 + 1 (substring은 1부터 센다)
     private String nextPoNumber(int year) {
         String prefix = "PO-" + year + "-";
+        purchaseOrderRepository.lockNumberYear(year);
         int next = purchaseOrderRepository.findMaxPoSequence(prefix + "%", prefix.length() + 1)
                 .orElse(0) + 1;
         return String.format(PO_NUMBER_FORMAT, year, next);
