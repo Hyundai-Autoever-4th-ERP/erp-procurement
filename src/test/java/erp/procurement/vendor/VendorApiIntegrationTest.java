@@ -81,6 +81,34 @@ class VendorApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("목록에도 공급사의 담당자, 전화번호, 주소를 함께 반환한다")
+    void getVendors_contactFields() throws Exception {
+        mockMvc.perform(get("/api/v1/vendors").param("keyword", "VD-001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].code").value("VD-001"))
+                .andExpect(jsonPath("$.data.content[0].contactPerson").value("김태훈"))
+                .andExpect(jsonPath("$.data.content[0].phone").value("02-1234-5678"))
+                .andExpect(jsonPath("$.data.content[0].address").value("서울특별시 강남구 역삼동"));
+    }
+
+    @Test
+    @DisplayName("담당자, 전화번호, 주소가 없는 공급사는 목록에서 세 값을 null로 반환한다")
+    void getVendors_contactFieldsNull() throws Exception {
+        mockMvc.perform(post("/api/v1/vendors").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"code":"VD-901","name":"연락처없는부품"}
+                        """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/vendors").param("keyword", "VD-901"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].code").value("VD-901"))
+                .andExpect(jsonPath("$.data.content[0].contactPerson").hasJsonPath())
+                .andExpect(jsonPath("$.data.content[0].contactPerson").value(nullValue()))
+                .andExpect(jsonPath("$.data.content[0].phone").value(nullValue()))
+                .andExpect(jsonPath("$.data.content[0].address").value(nullValue()));
+    }
+
+    @Test
     @DisplayName("active에 Boolean이 아닌 값이 오면 400과 INVALID_REQUEST를 반환한다")
     void getVendors_invalidActive() throws Exception {
         mockMvc.perform(get("/api/v1/vendors").param("active", "abc"))

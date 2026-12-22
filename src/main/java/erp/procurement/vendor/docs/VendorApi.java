@@ -35,6 +35,7 @@ public interface VendorApi {
 
             **동작 규칙**
             - `active`를 생략하면 활성·비활성 공급사를 모두 조회합니다.
+            - 각 공급사의 담당자(`contactPerson`), 전화번호(`phone`), 주소(`address`)도 함께 담습니다. 값이 없으면 `null`입니다.
             - `keyword`는 공급사 코드나 이름의 일부로 검색합니다. 대소문자를 구분하지 않고 앞뒤 공백은 무시합니다.
             - 기본값은 한 페이지 20개, 코드 오름차순입니다.
             - `page`는 **0부터** 시작합니다.
@@ -207,8 +208,22 @@ public interface VendorApi {
               "success": true,
               "data": {
                 "content": [
-                  { "code": "VD-001", "name": "모비스코리아", "active": true },
-                  { "code": "VD-002", "name": "만도오토", "active": true }
+                  {
+                    "code": "VD-001",
+                    "name": "모비스코리아",
+                    "contactPerson": "김태훈",
+                    "phone": "02-1234-5678",
+                    "address": "서울특별시 강남구 역삼동",
+                    "active": true
+                  },
+                  {
+                    "code": "VD-002",
+                    "name": "만도오토",
+                    "contactPerson": "이수진",
+                    "phone": "031-555-1212",
+                    "address": "경기도 평택시 청북읍",
+                    "active": true
+                  }
                 ],
                 "page": 0,
                 "size": 2,
